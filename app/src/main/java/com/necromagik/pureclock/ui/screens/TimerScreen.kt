@@ -16,8 +16,12 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.selectAll
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.GridView
@@ -46,11 +50,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,6 +70,7 @@ import com.necromagik.pureclock.ui.viewmodel.TimerState
 import com.necromagik.pureclock.ui.viewmodel.TimerViewModel
 import com.necromagik.pureclock.ui.viewmodel.TimerViewMode
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import java.util.Locale
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -171,7 +174,7 @@ fun TimerScreen(
                         .width(42.dp)
                         .height(4.dp)
                         .clip(CircleShape)
-                        .background(Color.Gray.copy(alpha = 0.35f))
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f))
                 )
             }
         ) {
@@ -299,7 +302,7 @@ fun TimerScreen(
                             text = "АКТИВНЫЕ ТАЙМЕРЫ",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.Gray
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
 
                         IconButton(
@@ -473,7 +476,12 @@ private fun NewTimerSetupSheet(
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
             ) {
-                Icon(Icons.Default.RestartAlt, contentDescription = "Сбросить", tint = Color.Gray, modifier = Modifier.size(20.dp))
+                Icon(
+                    Icons.Default.RestartAlt,
+                    contentDescription = "Сбросить",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
 
@@ -493,7 +501,7 @@ private fun NewTimerSetupSheet(
                         .background(if (isSelected) accentColor else MaterialTheme.colorScheme.surfaceVariant)
                         .border(
                             1.dp,
-                            if (isSelected) accentColor else accentColor.copy(alpha = 0.15f),
+                            if (isSelected) accentColor else accentColor.copy(alpha = 0.2f),
                             RoundedCornerShape(14.dp)
                         )
                         .clickable {
@@ -508,7 +516,7 @@ private fun NewTimerSetupSheet(
                         text = title,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (isSelected) Color.Black else MaterialTheme.colorScheme.onSurface
+                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
@@ -639,7 +647,7 @@ private fun NewTimerSetupSheet(
                 enabled = totalSeconds > 0,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = accentColor,
-                    contentColor = Color.Black,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                     disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant
                 ),
                 modifier = Modifier
@@ -669,8 +677,21 @@ private fun InteractiveDigitPicker(
 ) {
     val haptic = LocalHapticFeedback.current
     var isIncrementing by remember { mutableStateOf(true) }
-    var textInput by remember { mutableStateOf(TextFieldValue(String.format(Locale.ROOT, "%02d", value))) }
     val focusRequester = remember { FocusRequester() }
+
+    val currentValue by rememberUpdatedState(value)
+    val currentOnValueChange by rememberUpdatedState(onValueChange)
+
+    val digitState = rememberTextFieldState(String.format(Locale.ROOT, "%02d", value))
+    val digitsOnlyTwo = remember {
+        InputTransformation {
+            val raw = asCharSequence().toString()
+            val filtered = raw.filter { it.isDigit() }.take(2)
+            if (raw != filtered) {
+                replace(0, length, filtered)
+            }
+        }
+    }
 
     val animatedDigitColor by animateColorAsState(
         targetValue = if (isFocused) accentColor else MaterialTheme.colorScheme.onSurface,
@@ -688,24 +709,34 @@ private fun InteractiveDigitPicker(
     )
 
     val animatedBorderColor by animateColorAsState(
-        targetValue = if (isFocused) accentColor else Color.White.copy(alpha = 0.08f),
+        targetValue = if (isFocused) accentColor else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
         animationSpec = tween(250),
         label = "CardBorderColor"
     )
 
-    LaunchedEffect(value) {
+    LaunchedEffect(value, isFocused) {
         if (!isFocused) {
-            textInput = TextFieldValue(
-                text = String.format(Locale.ROOT, "%02d", value),
-                selection = TextRange(2)
-            )
+            digitState.setTextAndPlaceCursorAtEnd(String.format(Locale.ROOT, "%02d", value))
         }
     }
 
     LaunchedEffect(isFocused) {
         if (isFocused) {
+            val textStr = String.format(Locale.ROOT, "%02d", currentValue)
+            digitState.edit {
+                replace(0, length, textStr)
+                selectAll()
+            }
             delay(50.milliseconds)
             focusRequester.requestFocus()
+            snapshotFlow { digitState.text.toString() }
+                .drop(1)
+                .collect { digitsOnly ->
+                    val parsed = digitsOnly.toIntOrNull()
+                    if (parsed != null && parsed in range && parsed != currentValue) {
+                        currentOnValueChange(parsed)
+                    }
+                }
         }
     }
 
@@ -713,7 +744,7 @@ private fun InteractiveDigitPicker(
         Text(
             text = unitTitle,
             fontSize = 12.sp,
-            color = if (isFocused) accentColor else Color.Gray,
+            color = if (isFocused) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
             fontWeight = FontWeight.Bold,
             letterSpacing = 1.2.sp
         )
@@ -752,12 +783,14 @@ private fun InteractiveDigitPicker(
                         onFocusLost()
                         if (value < range.last) onValueChange(value + 1) else onValueChange(range.first)
                     },
-                    modifier = Modifier.size(34.dp).bounceClick()
+                    modifier = Modifier
+                        .size(34.dp)
+                        .bounceClick()
                 ) {
                     Icon(
                         imageVector = Icons.Default.KeyboardArrowUp,
                         contentDescription = "Увеличить",
-                        tint = if (isFocused) accentColor else Color.Gray,
+                        tint = if (isFocused) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -766,31 +799,14 @@ private fun InteractiveDigitPicker(
                     modifier = Modifier
                         .height(56.dp)
                         .fillMaxWidth()
-                        .clickable {
-                            onFocusGained()
-                            val textStr = String.format(Locale.ROOT, "%02d", value)
-                            textInput = TextFieldValue(
-                                text = textStr,
-                                selection = TextRange(0, textStr.length)
-                            )
-                        },
+                        .clickable { onFocusGained() },
                     contentAlignment = Alignment.Center
                 ) {
                     if (isFocused) {
                         BasicTextField(
-                            value = textInput,
-                            onValueChange = { newText ->
-                                val digitsOnly = newText.text.filter { it.isDigit() }.take(2)
-                                textInput = newText.copy(
-                                    text = digitsOnly,
-                                    selection = TextRange(digitsOnly.length)
-                                )
-                                val parsed = digitsOnly.toIntOrNull()
-                                if (parsed != null && parsed in range) {
-                                    onValueChange(parsed)
-                                }
-                            },
-                            singleLine = true,
+                            state = digitState,
+                            lineLimits = TextFieldLineLimits.SingleLine,
+                            inputTransformation = digitsOnlyTwo,
                             cursorBrush = SolidColor(accentColor),
                             textStyle = LocalTextStyle.current.copy(
                                 fontSize = 36.sp,
@@ -802,13 +818,11 @@ private fun InteractiveDigitPicker(
                                 keyboardType = KeyboardType.Number,
                                 imeAction = ImeAction.Done
                             ),
-                            keyboardActions = KeyboardActions(
-                                onDone = {
-                                    val finalVal = textInput.text.toIntOrNull()?.coerceIn(range) ?: value
-                                    onValueChange(finalVal)
-                                    onFocusLost()
-                                }
-                            ),
+                            onKeyboardAction = {
+                                val finalVal = digitState.text.toString().toIntOrNull()?.coerceIn(range) ?: currentValue
+                                currentOnValueChange(finalVal)
+                                onFocusLost()
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .focusRequester(focusRequester)
@@ -851,12 +865,14 @@ private fun InteractiveDigitPicker(
                         onFocusLost()
                         if (value > range.first) onValueChange(value - 1) else onValueChange(range.last)
                     },
-                    modifier = Modifier.size(34.dp).bounceClick()
+                    modifier = Modifier
+                        .size(34.dp)
+                        .bounceClick()
                 ) {
                     Icon(
                         imageVector = Icons.Default.KeyboardArrowDown,
                         contentDescription = "Уменьшить",
-                        tint = if (isFocused) accentColor else Color.Gray,
+                        tint = if (isFocused) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -880,7 +896,7 @@ private fun TimerTileCard(
     val activeColor = when {
         isCompleted -> Color(0xFFFFB74D)
         isRunning -> accentColor
-        else -> Color.Gray.copy(alpha = 0.45f)
+        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
     }
 
     val targetProgress = remember(item.remainingMillis, item.initialTimeSeconds) {
@@ -907,7 +923,7 @@ private fun TimerTileCard(
             .fillMaxWidth()
             .pure3DEffect(
                 shape = RoundedCornerShape(30.dp),
-                accentColor = if (isRunning) accentColor else if (isCompleted) Color(0xFFFFB74D) else Color.DarkGray,
+                accentColor = if (isRunning) accentColor else if (isCompleted) Color(0xFFFFB74D) else MaterialTheme.colorScheme.outline,
                 depthDp = themeConfig.depthIntensityDp + if (isRunning) 2.dp else 0.dp,
                 is3dEnabled = themeConfig.is3dEnabled,
                 isGlowEnabled = isRunning && themeConfig.isGlowEnabled,
@@ -929,7 +945,7 @@ private fun TimerTileCard(
                     val topLeft = Offset(strokeWidth / 2, strokeWidth / 2)
 
                     drawArc(
-                        color = activeColor.copy(alpha = 0.12f),
+                        color = activeColor.copy(alpha = 0.14f),
                         startAngle = 0f,
                         sweepAngle = 360f,
                         useCenter = false,
@@ -954,7 +970,7 @@ private fun TimerTileCard(
                         text = item.label,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (isRunning) accentColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                        color = if (isRunning) accentColor else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     RollingTimeText(
@@ -977,7 +993,7 @@ private fun TimerTileCard(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
                         .bounceClick()
                 ) {
                     Icon(
@@ -993,7 +1009,7 @@ private fun TimerTileCard(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
                         .bounceClick()
                 ) {
                     Text(
@@ -1007,7 +1023,7 @@ private fun TimerTileCard(
                 FloatingActionButton(
                     onClick = onToggle,
                     containerColor = if (isRunning) accentColor else MaterialTheme.colorScheme.surfaceVariant,
-                    contentColor = if (isRunning) Color.Black else MaterialTheme.colorScheme.onSurface,
+                    contentColor = if (isRunning) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                     shape = CircleShape,
                     modifier = Modifier
                         .size(58.dp)
@@ -1094,7 +1110,7 @@ private fun TimerGridItemCard(
                         else -> "Ожидание"
                     },
                     fontSize = 11.sp,
-                    color = if (isRunning) accentColor.copy(alpha = 0.85f) else Color.Gray,
+                    color = if (isRunning) accentColor.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = FontWeight.Medium
                 )
             }
@@ -1115,7 +1131,7 @@ private fun TimerGridItemCard(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
                         .clickable { onAddMinute(item.id) }
                         .bounceClick(),
                     contentAlignment = Alignment.Center
@@ -1127,7 +1143,7 @@ private fun TimerGridItemCard(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
                         .clickable { onReset() }
                         .bounceClick(),
                     contentAlignment = Alignment.Center
@@ -1135,7 +1151,7 @@ private fun TimerGridItemCard(
                     Icon(
                         imageVector = Icons.Default.Refresh,
                         contentDescription = "Сброс",
-                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -1152,7 +1168,7 @@ private fun TimerGridItemCard(
                     Icon(
                         imageVector = if (isRunning) Icons.Default.Pause else Icons.Default.PlayArrow,
                         contentDescription = "Старт/Пауза",
-                        tint = if (isRunning) Color.Black else MaterialTheme.colorScheme.onSurface,
+                        tint = if (isRunning) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(18.dp)
                     )
                 }

@@ -25,10 +25,10 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.EventNote
+import androidx.compose.material.icons.automirrored.filled.EventNote
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Label
+import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material3.*
@@ -455,7 +455,7 @@ fun AddEditAlarmScreen(
                                             .background(accentColor.copy(alpha = 0.15f)),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(Icons.Default.EventNote, contentDescription = null, tint = accentColor)
+                                        Icon(Icons.AutoMirrored.Filled.EventNote, contentDescription = null, tint = accentColor)
                                     }
                                     Spacer(modifier = Modifier.width(14.dp))
                                     Column {
@@ -624,7 +624,7 @@ fun AddEditAlarmScreen(
                                     .background(accentColor.copy(alpha = 0.15f)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Default.Label, contentDescription = null, tint = accentColor)
+                                Icon(Icons.AutoMirrored.Filled.Label, contentDescription = null, tint = accentColor)
                             }
                             Spacer(modifier = Modifier.width(14.dp))
                             Column {

@@ -94,7 +94,7 @@ class WorldClockRepository(
 
                     // Определяем точное русское название страны по её коду ISO (RU, IL, DE...)
                     val resolvedCountry = when {
-                        countryCode.isNotEmpty() -> Locale("", countryCode).getDisplayCountry(ruLocale)
+                        countryCode.isNotEmpty() -> Locale.Builder().setRegion(countryCode).build().getDisplayCountry(ruLocale)
                         rawCountry.isNotEmpty() -> rawCountry
                         else -> "Земля"
                     }
@@ -161,7 +161,7 @@ class WorldClockRepository(
 
             // 3. Получаем официальное русское название страны
             val resolvedCountry = if (countryIsoCode.isNotEmpty() && countryIsoCode.length == 2) {
-                Locale("", countryIsoCode).getDisplayCountry(ruLocale)
+                Locale.Builder().setRegion(countryIsoCode).build().getDisplayCountry(ruLocale)
             } else {
                 when (parts.first()) {
                     "Etc" -> "Всемирное время"

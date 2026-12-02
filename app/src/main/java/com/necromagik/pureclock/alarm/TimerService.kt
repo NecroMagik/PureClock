@@ -494,7 +494,7 @@ class TimerService : Service() {
         val activeTimer = findActiveOrPausedTimer()
         val now = System.currentTimeMillis()
         val isRunning = activeTimer?.state == TimerState.RUNNING
-        val remaining = if (isRunning && activeTimer != null && activeTimer.endTimestampMillis > now) {
+        val remaining = if (isRunning && activeTimer.endTimestampMillis > now) {
             activeTimer.endTimestampMillis - now
         } else {
             activeTimer?.remainingMillis ?: 0L

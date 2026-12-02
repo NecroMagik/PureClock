@@ -55,6 +55,11 @@ import com.necromagik.pureclock.data.AlarmPickerStyle
 import com.necromagik.pureclock.ui.animation.bounceClick
 import java.util.Locale
 import kotlin.math.*
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import kotlinx.coroutines.flow.drop
 
 enum class DialMode { HOURS, MINUTES }
 
@@ -76,11 +81,56 @@ fun TwentyFourHourDial(
     val minuteFocusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
 
-    var hourInput by remember(selectedHour) {
-        mutableStateOf(TextFieldValue(String.format(Locale.ROOT, "%02d", selectedHour)))
+    val hourState = rememberTextFieldState(String.format(Locale.ROOT, "%02d", selectedHour))
+    val minuteState = rememberTextFieldState(String.format(Locale.ROOT, "%02d", selectedMinute))
+    val digitsOnlyTwo = remember {
+        InputTransformation {
+            val raw = asCharSequence().toString()
+            val filtered = raw.filter { it.isDigit() }.take(2)
+            if (raw != filtered) {
+                replace(0, length, filtered)
+            }
+        }
     }
-    var minuteInput by remember(selectedMinute) {
-        mutableStateOf(TextFieldValue(String.format(Locale.ROOT, "%02d", selectedMinute)))
+
+    LaunchedEffect(selectedHour, isKeyboardMode) {
+        if (!isKeyboardMode || hourState.text.toString().toIntOrNull() != selectedHour) {
+            hourState.setTextAndPlaceCursorAtEnd(String.format(Locale.ROOT, "%02d", selectedHour))
+        }
+    }
+
+    LaunchedEffect(selectedMinute, isKeyboardMode) {
+        if (!isKeyboardMode || minuteState.text.toString().toIntOrNull() != selectedMinute) {
+            minuteState.setTextAndPlaceCursorAtEnd(String.format(Locale.ROOT, "%02d", selectedMinute))
+        }
+    }
+
+    LaunchedEffect(isKeyboardMode) {
+        if (!isKeyboardMode) return@LaunchedEffect
+        snapshotFlow { hourState.text.toString() }
+            .drop(1)
+            .collect { digits ->
+                val parsed = digits.toIntOrNull()
+                if (parsed != null && parsed in 0..23) {
+                    if (parsed != selectedHour) onHourSelected(parsed)
+                    if (digits.length == 2) {
+                        minuteFocusRequester.requestFocus()
+                        dialMode = DialMode.MINUTES
+                    }
+                }
+            }
+    }
+
+    LaunchedEffect(isKeyboardMode) {
+        if (!isKeyboardMode) return@LaunchedEffect
+        snapshotFlow { minuteState.text.toString() }
+            .drop(1)
+            .collect { digits ->
+                val parsed = digits.toIntOrNull()
+                if (parsed != null && parsed in 0..59 && parsed != selectedMinute) {
+                    onMinuteSelected(parsed)
+                }
+            }
     }
 
     Column(
@@ -113,19 +163,7 @@ fun TwentyFourHourDial(
             ) {
                 if (isKeyboardMode) {
                     BasicTextField(
-                        value = hourInput,
-                        onValueChange = { newVal ->
-                            val digits = newVal.text.filter { it.isDigit() }.take(2)
-                            hourInput = newVal.copy(text = digits, selection = TextRange(digits.length))
-                            val parsed = digits.toIntOrNull()
-                            if (parsed != null && parsed in 0..23) {
-                                onHourSelected(parsed)
-                                if (digits.length == 2) {
-                                    minuteFocusRequester.requestFocus()
-                                    dialMode = DialMode.MINUTES
-                                }
-                            }
-                        },
+                        state = hourState,
                         modifier = Modifier
                             .width(72.dp)
                             .focusRequester(hourFocusRequester),
@@ -135,18 +173,17 @@ fun TwentyFourHourDial(
                             color = accentColor,
                             textAlign = TextAlign.Center
                         ),
-                        singleLine = true,
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        inputTransformation = digitsOnlyTwo,
                         cursorBrush = SolidColor(accentColor),
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Number,
                             imeAction = ImeAction.Next
                         ),
-                        keyboardActions = KeyboardActions(
-                            onNext = {
-                                minuteFocusRequester.requestFocus()
-                                dialMode = DialMode.MINUTES
-                            }
-                        )
+                        onKeyboardAction = {
+                            minuteFocusRequester.requestFocus()
+                            dialMode = DialMode.MINUTES
+                        }
                     )
                 } else {
                     Text(
@@ -187,15 +224,7 @@ fun TwentyFourHourDial(
             ) {
                 if (isKeyboardMode) {
                     BasicTextField(
-                        value = minuteInput,
-                        onValueChange = { newVal ->
-                            val digits = newVal.text.filter { it.isDigit() }.take(2)
-                            minuteInput = newVal.copy(text = digits, selection = TextRange(digits.length))
-                            val parsed = digits.toIntOrNull()
-                            if (parsed != null && parsed in 0..59) {
-                                onMinuteSelected(parsed)
-                            }
-                        },
+                        state = minuteState,
                         modifier = Modifier
                             .width(72.dp)
                             .focusRequester(minuteFocusRequester),
@@ -205,18 +234,17 @@ fun TwentyFourHourDial(
                             color = accentColor,
                             textAlign = TextAlign.Center
                         ),
-                        singleLine = true,
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        inputTransformation = digitsOnlyTwo,
                         cursorBrush = SolidColor(accentColor),
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Number,
                             imeAction = ImeAction.Done
                         ),
-                        keyboardActions = KeyboardActions(
-                            onDone = {
-                                focusManager.clearFocus()
-                                isKeyboardMode = false
-                            }
-                        )
+                        onKeyboardAction = {
+                            focusManager.clearFocus()
+                            isKeyboardMode = false
+                        }
                     )
                 } else {
                     Text(

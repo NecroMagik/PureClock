@@ -72,7 +72,7 @@ fun ClockStylePickerDialog(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                TabRow(
+                PrimaryTabRow(
                     selectedTabIndex = selectedTab,
                     containerColor = Color.Transparent,
                     contentColor = accentColor,

@@ -29,7 +29,7 @@ data class WorldCity(
     // Расчёт текста разницы: "Сегодня", "Завтра", "Вчера" и количества часов ("+3 ч")
     fun getTimeDifferenceText(shiftHours: Int = 0): String {
         val systemZone = ZoneId.systemDefault()
-        val ruLocale = Locale("ru")
+        val ruLocale = Locale.forLanguageTag("ru")
 
         val systemNowDate = LocalDate.now(systemZone)
         val cityZonedDateTime = ZonedDateTime.now(ZoneId.of(timeZoneId)).plusHours(shiftHours.toLong())

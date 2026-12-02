@@ -32,8 +32,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.HourglassTop
-import androidx.compose.material.icons.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Snooze
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -710,8 +710,8 @@ private fun ShakeDismissSection(
                         alpha = arrowAlpha
                     }
             ) {
-                Icon(Icons.Default.KeyboardArrowLeft, contentDescription = null, tint = accentColor, modifier = Modifier.size(28.dp))
-                Icon(Icons.Default.KeyboardArrowLeft, contentDescription = null, tint = accentColor.copy(alpha = 0.5f), modifier = Modifier.size(24.dp))
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null, tint = accentColor, modifier = Modifier.size(28.dp))
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null, tint = accentColor.copy(alpha = 0.5f), modifier = Modifier.size(24.dp))
             }
 
             Box(
@@ -747,8 +747,8 @@ private fun ShakeDismissSection(
                         alpha = arrowAlpha
                     }
             ) {
-                Icon(Icons.Default.KeyboardArrowRight, contentDescription = null, tint = accentColor.copy(alpha = 0.5f), modifier = Modifier.size(24.dp))
-                Icon(Icons.Default.KeyboardArrowRight, contentDescription = null, tint = accentColor, modifier = Modifier.size(28.dp))
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = accentColor.copy(alpha = 0.5f), modifier = Modifier.size(24.dp))
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = accentColor, modifier = Modifier.size(28.dp))
             }
         }
 
