@@ -82,6 +82,9 @@ import com.necromagik.pureclock.util.ScenaryExecutor
 import kotlinx.coroutines.launch
 import java.time.LocalTime
 import java.time.ZoneId
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material.icons.filled.LightMode
+import kotlinx.coroutines.delay
 
 enum class ClockTab(val title: String, val tabType: BottomBarTab) {
     ALARM("Будильник", BottomBarTab.ALARM),
@@ -159,6 +162,25 @@ fun MainScreen(viewModel: AlarmViewModel) {
 
     var isScenaryTabActive by remember { mutableStateOf(false) }
 
+    val themeState by settingsManager.themeState.collectAsState()
+    val hasShownLightThemeOffer by settingsManager.hasShownLightThemeOfferFlow.collectAsState()
+    val isSystemDark = isSystemInDarkTheme()
+    var showLightThemeOfferDialog by remember { mutableStateOf(false) }
+
+    if (showLightThemeOfferDialog) {
+        LightThemeOfferDialog(
+            onApplyLightTheme = {
+                settingsManager.hasShownLightThemeOffer = true
+                settingsManager.themeMode = "LIGHT"
+                showLightThemeOfferDialog = false
+            },
+            onKeepDarkTheme = {
+                settingsManager.hasShownLightThemeOffer = true
+                showLightThemeOfferDialog = false
+            }
+        )
+    }
+
     LaunchedEffect(ifRelease) {
         if (ifRelease == 1 && isScenaryTabActive) {
             isScenaryTabActive = false
@@ -192,6 +214,31 @@ fun MainScreen(viewModel: AlarmViewModel) {
 
     var backPressedOnceTime by remember { mutableLongStateOf(0L) }
     val activity = context as? Activity
+
+    LaunchedEffect(
+        isSystemDark,
+        themeState.themeMode,
+        hasShownLightThemeOffer,
+        currentRoute,
+        isAddingAlarm,
+        editingAlarm,
+        postTriggerPayload
+    ) {
+        val canShow = !isSystemDark &&
+                themeState.themeMode == "DARK" &&
+                !hasShownLightThemeOffer &&
+                currentRoute == ScreenRoute.MAIN &&
+                !isAddingAlarm &&
+                editingAlarm == null &&
+                postTriggerPayload == null
+
+        if (canShow) {
+            delay(450)
+            showLightThemeOfferDialog = true
+        } else {
+            showLightThemeOfferDialog = false
+        }
+    }
 
     BackHandler(enabled = true) {
         when {
@@ -1083,4 +1130,72 @@ private fun triggerDockRevealHaptic(context: Context) {
         }
         vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 30, 60, 45), -1))
     } catch (_: Exception) {}
+}
+
+@Composable
+private fun LightThemeOfferDialog(
+    onApplyLightTheme: () -> Unit,
+    onKeepDarkTheme: () -> Unit
+) {
+    val themeConfig = LocalPureClockConfig.current
+    val accentColor = themeConfig.accentColor
+
+    AlertDialog(
+        onDismissRequest = onKeepDarkTheme,
+        icon = {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(accentColor.copy(alpha = 0.15f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.LightMode,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+        },
+        title = {
+            Text(
+                text = "Обновлённая светлая тема",
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        },
+        text = {
+            Text(
+                text = "На вашем устройстве включена светлая системная тема, но в PureClock используется тёмная.\n\nМы полностью переработали контраст, тени и акценты светлого оформления — хотите попробовать его сейчас?",
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onApplyLightTheme,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = accentColor,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.bounceClick()
+            ) {
+                Text("Применить", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onKeepDarkTheme,
+                modifier = Modifier.bounceClick()
+            ) {
+                Text("Оставить тёмную", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(24.dp)
+    )
 }

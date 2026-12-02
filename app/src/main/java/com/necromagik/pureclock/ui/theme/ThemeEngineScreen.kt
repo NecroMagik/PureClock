@@ -88,6 +88,18 @@ val ThemePresetsList = listOf(
         depthDp = 12
     ),
     ThemePreset(
+        id = "PURE_DAYLIGHT",
+        name = "Pure Daylight",
+        description = "Контрастная светлая тема с мягкими тенями и глубоким изумрудным акцентом",
+        accentHex = "#008A45",
+        isPureMonocolor = false,
+        themeMode = "LIGHT",
+        cornerRadiusDp = 20,
+        is3dEnabled = true,
+        isGlowEnabled = false,
+        depthDp = 8
+    ),
+    ThemePreset(
         id = "PURE_AMOLED",
         name = "Pure AMOLED",
         description = "Глубокий чёрный #000000 фон, экономия энергии и умеренный объем",
@@ -330,7 +342,7 @@ private fun ThemePreviewCard(
                         )
                         Text(
                             text = "Сигнал сработает через 8 ч 15 мин",
-                            color = Color.Gray,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.sp
                         )
                     }
@@ -389,7 +401,7 @@ private fun ThemePresetsSection(
                     )
                     .border(
                         width = if (isSelected) 1.5.dp else 1.dp,
-                        color = if (isSelected) accentColor else Color.White.copy(alpha = 0.08f),
+                        color = if (isSelected) accentColor else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
                         shape = presetCardShape
                     )
                     .clickable { onPresetSelect(preset) }
@@ -428,7 +440,7 @@ private fun ThemePresetsSection(
                     Text(
                         text = preset.description,
                         fontSize = 11.sp,
-                        color = Color.Gray,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         lineHeight = 15.sp,
                         maxLines = 3
                     )
@@ -490,7 +502,7 @@ private fun ThemeBaseModeSection(
                     Text(
                         text = "Автоматическое или принудительное оформление",
                         fontSize = 12.sp,
-                        color = Color.Gray
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -596,14 +608,14 @@ private fun AdvancedCustomizationSection(
                     Text(
                         text = if (isExpanded) "Нажмите, чтобы свернуть" else "3D Depth, AMOLED, палитра, углы",
                         fontSize = 12.sp,
-                        color = Color.Gray
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
             Icon(
                 imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                 contentDescription = null,
-                tint = Color.Gray
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -644,7 +656,7 @@ private fun AdvancedCustomizationSection(
                             Text(
                                 text = if (themeState.is3DEffectsEnabled) "Включен объем Drop Shadow" else "Плоский минимализм (2D Flat)",
                                 fontSize = 12.sp,
-                                color = Color.Gray
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         PureSwitch(
@@ -657,7 +669,7 @@ private fun AdvancedCustomizationSection(
                         Column {
                             HorizontalDivider(
                                 modifier = Modifier.padding(vertical = 12.dp),
-                                color = Color.Gray.copy(alpha = 0.15f)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f)
                             )
 
                             Row(
@@ -675,7 +687,7 @@ private fun AdvancedCustomizationSection(
                                     Text(
                                         text = "Светодиодные фаски карточек и ореол стрелок",
                                         fontSize = 11.sp,
-                                        color = Color.Gray
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 PureSwitch(
@@ -700,7 +712,7 @@ private fun AdvancedCustomizationSection(
                                 colors = SliderDefaults.colors(
                                     thumbColor = accentColor,
                                     activeTrackColor = accentColor,
-                                    inactiveTrackColor = Color.Gray.copy(alpha = 0.25f)
+                                    inactiveTrackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
                                 )
                             )
                         }
@@ -708,7 +720,7 @@ private fun AdvancedCustomizationSection(
 
                     HorizontalDivider(
                         modifier = Modifier.padding(vertical = 14.dp),
-                        color = Color.Gray.copy(alpha = 0.15f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f)
                     )
 
                     // 2. ЧИСТЫЙ МОНОХРОМ
@@ -727,7 +739,7 @@ private fun AdvancedCustomizationSection(
                             Text(
                                 text = "Абсолютно чёрный #000000 / Белый #FFFFFF",
                                 fontSize = 12.sp,
-                                color = Color.Gray
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         PureSwitch(
@@ -738,7 +750,7 @@ private fun AdvancedCustomizationSection(
 
                     HorizontalDivider(
                         modifier = Modifier.padding(vertical = 14.dp),
-                        color = Color.Gray.copy(alpha = 0.15f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f)
                     )
 
                     // 3. ЦВЕТОВОЙ АКЦЕНТ
@@ -792,7 +804,7 @@ private fun AdvancedCustomizationSection(
                                     .background(color)
                                     .border(
                                         width = if (isSelected) 3.dp else if (isSystemMarker) 1.dp else 0.dp,
-                                        color = if (isSelected) MaterialTheme.colorScheme.onSurface else if (isSystemMarker) Color.Gray.copy(alpha = 0.3f) else Color.Transparent,
+                                        color = if (isSelected) MaterialTheme.colorScheme.onSurface else if (isSystemMarker) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f) else Color.Transparent,
                                         shape = CircleShape
                                     )
                                     .clickable {
@@ -826,7 +838,7 @@ private fun AdvancedCustomizationSection(
 
                     HorizontalDivider(
                         modifier = Modifier.padding(vertical = 16.dp),
-                        color = Color.Gray.copy(alpha = 0.15f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f)
                     )
 
                     // 4. ФОРМА ЭЛЕМЕНТОВ (СКРУГЛЕНИЯ)
@@ -848,7 +860,7 @@ private fun AdvancedCustomizationSection(
                             shape = RoundedCornerShape(8.dp),
                             border = ButtonDefaults.outlinedButtonBorder(enabled = true).copy(
                                 brush = androidx.compose.ui.graphics.SolidColor(
-                                    if (themeState.cardCornerRadiusDp == 8) accentColor else Color.Gray.copy(alpha = 0.4f)
+                                    if (themeState.cardCornerRadiusDp == 8) accentColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                                 )
                             )
                         ) {
@@ -861,7 +873,7 @@ private fun AdvancedCustomizationSection(
                             shape = RoundedCornerShape(16.dp),
                             border = ButtonDefaults.outlinedButtonBorder(enabled = true).copy(
                                 brush = androidx.compose.ui.graphics.SolidColor(
-                                    if (themeState.cardCornerRadiusDp == 16) accentColor else Color.Gray.copy(alpha = 0.4f)
+                                    if (themeState.cardCornerRadiusDp == 16) accentColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                                 )
                             )
                         ) {
@@ -874,7 +886,7 @@ private fun AdvancedCustomizationSection(
                             shape = RoundedCornerShape(24.dp),
                             border = ButtonDefaults.outlinedButtonBorder(enabled = true).copy(
                                 brush = androidx.compose.ui.graphics.SolidColor(
-                                    if (themeState.cardCornerRadiusDp == 24) accentColor else Color.Gray.copy(alpha = 0.4f)
+                                    if (themeState.cardCornerRadiusDp == 24) accentColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                                 )
                             )
                         ) {
@@ -960,7 +972,7 @@ private fun AdvancedColorPickerDialog(
                             .size(40.dp)
                             .clip(CircleShape)
                             .background(parsedPreviewColor ?: Color.Transparent)
-                            .border(2.dp, Color.Gray.copy(alpha = 0.4f), CircleShape)
+                            .border(2.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), CircleShape)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
@@ -973,7 +985,7 @@ private fun AdvancedColorPickerDialog(
                         Text(
                             text = hexInput.uppercase(),
                             fontSize = 12.sp,
-                            color = Color.Gray
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -1040,7 +1052,7 @@ private fun AdvancedColorPickerDialog(
                                 .size(28.dp)
                                 .clip(CircleShape)
                                 .background(qColor)
-                                .border(1.dp, Color.Gray.copy(alpha = 0.3f), CircleShape)
+                                .border(1.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f), CircleShape)
                                 .clickable {
                                     hexInput = qHex
                                     isError = false
@@ -1086,7 +1098,7 @@ private fun AdvancedColorPickerDialog(
                     }
                 },
                 modifier = Modifier.bounceClick(),
-                colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = Color.Black)
+                colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = MaterialTheme.colorScheme.onPrimary)
             ) {
                 Text("Применить", fontWeight = FontWeight.Bold)
             }
@@ -1096,7 +1108,7 @@ private fun AdvancedColorPickerDialog(
                 onClick = onDismiss,
                 modifier = Modifier.bounceClick()
             ) {
-                Text("Отмена", color = Color.Gray)
+                Text("Отмена", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
         containerColor = MaterialTheme.colorScheme.surface,

@@ -181,7 +181,18 @@ class AlarmAlertActivity : ComponentActivity(), SensorEventListener {
         val isTimer = intent.getBooleanExtra("IS_TIMER", false)
 
         setContent {
-            PureClockTheme {
+            val settingsManager = remember { SettingsManager.getInstance(applicationContext) }
+            val themeState by settingsManager.themeState.collectAsState()
+
+            PureClockTheme(
+                themeMode = themeState.themeMode,
+                isPureMonocolor = themeState.isPureMonocolor,
+                accentColor = settingsManager.getAccentColor(themeState.accentColorHex),
+                cardCornerRadiusDp = themeState.cardCornerRadiusDp,
+                is3dEnabled = themeState.is3DEffectsEnabled,
+                isGlowEnabled = themeState.isNeonGlowEnabled,
+                depthIntensityDp = themeState.depthIntensityDp
+            ) {
                 AlarmAlertContent(
                     isTimer = isTimer,
                     displayLabel = currentAlarmLabelState,
@@ -356,6 +367,11 @@ fun AlarmAlertContent(
 ) {
     val themeConfig = LocalPureClockConfig.current
     val accentColor = themeConfig.accentColor
+    val isDark = themeConfig.isDark
+    val bgColor = if (isDark) Color(0xFF07080A) else MaterialTheme.colorScheme.background
+    val cardSurface = MaterialTheme.colorScheme.surface
+    val onBgColor = MaterialTheme.colorScheme.onBackground
+    val secondaryTextColor = MaterialTheme.colorScheme.onSurfaceVariant
 
     val context = LocalContext.current
     val settingsManager = remember {
@@ -366,7 +382,6 @@ fun AlarmAlertContent(
 
     var currentTimeText by remember { mutableStateOf("") }
 
-    // Случайная фраза выбирается один раз при открытии/смене сигнала и не мелькает каждую секунду
     val alertSubtitle = remember(isTimer, displayLabel) {
         if (isTimer) {
             TIMER_FINISHED_PHRASES.random()
@@ -395,8 +410,8 @@ fun AlarmAlertContent(
         label = "PulseScale"
     )
     val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.28f,
-        targetValue = 0.05f,
+        initialValue = if (isDark) 0.28f else 0.18f,
+        targetValue = 0.04f,
         animationSpec = infiniteRepeatable(
             animation = tween(2200, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
@@ -447,7 +462,7 @@ fun AlarmAlertContent(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF07080A))
+            .background(bgColor)
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2f, size.height * 0.32f)
@@ -468,7 +483,7 @@ fun AlarmAlertContent(
             )
 
             drawCircle(
-                color = accentColor.copy(alpha = pulseAlpha * 0.5f),
+                color = accentColor.copy(alpha = pulseAlpha * 0.6f),
                 center = center,
                 radius = baseRadius * 0.65f * pulseScale,
                 style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx())
@@ -521,8 +536,8 @@ fun AlarmAlertContent(
                             accentColor = accentColor,
                             depthDp = themeConfig.depthIntensityDp,
                             is3dEnabled = themeConfig.is3dEnabled,
-                            isGlowEnabled = true,
-                            surfaceColor = Color(0xFF14171E)
+                            isGlowEnabled = themeConfig.isGlowEnabled,
+                            surfaceColor = cardSurface
                         )
                         .padding(horizontal = 20.dp, vertical = 10.dp),
                     contentAlignment = Alignment.Center
@@ -556,12 +571,13 @@ fun AlarmAlertContent(
                 RollingAlertTimeText(
                     formattedTime = timeToDisplay,
                     accentColor = accentColor,
+                    textColor = onBgColor,
                     isLongText = isTimer && timerDurationDisplay.length > 5
                 )
 
                 Text(
                     text = alertSubtitle,
-                    color = Color.White.copy(alpha = 0.6f),
+                    color = secondaryTextColor,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
                     textAlign = TextAlign.Center
@@ -589,14 +605,14 @@ fun AlarmAlertContent(
                                     .weight(1f)
                                     .height(48.dp)
                                     .clip(RoundedCornerShape(16.dp))
-                                    .background(Color(0xFF1C1F28))
-                                    .border(1.dp, accentColor.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+                                    .background(cardSurface)
+                                    .border(1.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
                                     .bounceClick { onAddTimerTime(mins) },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = "+$mins мин",
-                                    color = Color.White,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -647,6 +663,11 @@ private fun ShakeDismissSection(
     snoozeMinutes: Int,
     onSnooze: () -> Unit
 ) {
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val outlineColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+
     val infiniteTransition = rememberInfiniteTransition(label = "ShakeArrowsTransition")
 
     val arrowOffset by infiniteTransition.animateFloat(
@@ -697,14 +718,14 @@ private fun ShakeDismissSection(
                 modifier = Modifier
                     .size(96.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF141720))
+                    .background(surfaceColor)
                     .border(2.dp, accentColor, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = "$shakeCount",
-                        color = Color.White,
+                        color = onSurfaceColor,
                         fontSize = 38.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
@@ -733,7 +754,7 @@ private fun ShakeDismissSection(
 
         Text(
             text = "Трясите телефон влево и вправо для сброса",
-            color = Color.Gray,
+            color = secondaryColor,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium
         )
@@ -742,8 +763,8 @@ private fun ShakeDismissSection(
             modifier = Modifier
                 .height(48.dp)
                 .clip(RoundedCornerShape(24.dp))
-                .background(Color(0xFF181B24))
-                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(24.dp))
+                .background(surfaceColor)
+                .border(1.dp, outlineColor, RoundedCornerShape(24.dp))
                 .clickable { onSnooze() }
                 .bounceClick()
                 .padding(horizontal = 24.dp),
@@ -753,10 +774,10 @@ private fun ShakeDismissSection(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(Icons.Default.Snooze, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.Snooze, contentDescription = null, tint = secondaryColor, modifier = Modifier.size(18.dp))
                 Text(
                     text = "Отложить на $snoozeMinutes мин",
-                    color = Color.White.copy(alpha = 0.85f),
+                    color = onSurfaceColor,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -778,12 +799,18 @@ private fun MathDismissCard(
     var mathInput by remember { mutableStateOf("") }
     val haptic = LocalHapticFeedback.current
 
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val surfaceVariantColor = MaterialTheme.colorScheme.surfaceVariant
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val outlineColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(28.dp))
-            .background(Color(0xFF13151D))
-            .border(1.5.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(28.dp))
+            .background(surfaceColor)
+            .border(1.5.dp, accentColor.copy(alpha = 0.4f), RoundedCornerShape(28.dp))
             .padding(20.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -794,7 +821,7 @@ private fun MathDismissCard(
         ) {
             Text(
                 text = "РЕШИТЕ ПРИМЕР ДЛЯ СБРОСА",
-                color = Color.Gray,
+                color = secondaryColor,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.1.sp
@@ -820,19 +847,27 @@ private fun MathDismissCard(
                     }
                 },
                 singleLine = true,
-                placeholder = { Text("Ответ", color = Color.Gray.copy(alpha = 0.5f), fontSize = 20.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) },
+                placeholder = {
+                    Text(
+                        "Ответ",
+                        color = secondaryColor.copy(alpha = 0.6f),
+                        fontSize = 20.sp,
+                        modifier = Modifier.fillMaxWidth(),
+                        textAlign = TextAlign.Center
+                    )
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 textStyle = LocalTextStyle.current.copy(
                     textAlign = TextAlign.Center,
                     fontSize = 28.sp,
-                    color = Color.White,
+                    color = onSurfaceColor,
                     fontWeight = FontWeight.Bold
                 ),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = accentColor,
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.15f),
-                    focusedContainerColor = Color(0xFF1B1E28),
-                    unfocusedContainerColor = Color(0xFF181A22)
+                    unfocusedBorderColor = outlineColor,
+                    focusedContainerColor = surfaceVariantColor.copy(alpha = 0.65f),
+                    unfocusedContainerColor = surfaceVariantColor.copy(alpha = 0.45f)
                 ),
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.width(160.dp)
@@ -843,14 +878,14 @@ private fun MathDismissCard(
                     .fillMaxWidth()
                     .height(46.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xFF1E212B))
+                    .background(surfaceVariantColor)
                     .clickable { onSnooze() }
                     .bounceClick(),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "Отложить сигнал ($snoozeMinutes мин)",
-                    color = Color.Gray,
+                    color = onSurfaceColor,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -868,6 +903,10 @@ private fun AlarmDragAndReleaseSwipeBar(
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val trackBaseColor = MaterialTheme.colorScheme.surface
+    val trackBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+    val secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val onAccentColor = MaterialTheme.colorScheme.onPrimary
 
     var containerWidthPx by remember { mutableFloatStateOf(0f) }
     val thumbWidth = 64.dp
@@ -880,8 +919,8 @@ private fun AlarmDragAndReleaseSwipeBar(
     val dragOffsetX = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
 
-    val dismissColor = Color(0xFFFF3B30)
-    val snoozeColor = Color(0xFF8E8E93)
+    val dismissColor = Color(0xFFD92D20)
+    val snoozeColor = Color(0xFF6B7280)
 
     val progress = remember(dragOffsetX.value, maxDragPx) {
         if (maxDragPx > 0f) (dragOffsetX.value / maxDragPx).coerceIn(-1f, 1f) else 0f
@@ -919,15 +958,15 @@ private fun AlarmDragAndReleaseSwipeBar(
                 .background(
                     brush = Brush.horizontalGradient(
                         colors = listOf(
-                            if (progress < 0f) snoozeColor.copy(alpha = (-progress * 0.3f).coerceIn(0f, 0.3f)) else Color(0xFF16181F),
-                            Color(0xFF16181F),
-                            if (progress > 0f) dismissColor.copy(alpha = (progress * 0.35f).coerceIn(0f, 0.35f)) else Color(0xFF16181F)
+                            if (progress < 0f) snoozeColor.copy(alpha = (-progress * 0.3f).coerceIn(0f, 0.3f)) else trackBaseColor,
+                            trackBaseColor,
+                            if (progress > 0f) dismissColor.copy(alpha = (progress * 0.35f).coerceIn(0f, 0.35f)) else trackBaseColor
                         )
                     )
                 )
                 .border(
                     width = 1.dp,
-                    color = Color.White.copy(alpha = 0.10f),
+                    color = trackBorderColor,
                     shape = RoundedCornerShape(34.dp)
                 )
                 .pointerInput(maxDragPx) {
@@ -986,13 +1025,13 @@ private fun AlarmDragAndReleaseSwipeBar(
             ) {
                 Text(
                     text = "◂ Отложить",
-                    color = if (progress < -0.3f) snoozeColor else Color.Gray.copy(alpha = 0.6f),
+                    color = if (progress < -0.3f) snoozeColor else secondaryColor,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
                     text = "Сброс ▸",
-                    color = if (progress > 0.3f) dismissColor else Color.Gray.copy(alpha = 0.6f),
+                    color = if (progress > 0.3f) dismissColor else secondaryColor,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -1031,9 +1070,9 @@ private fun AlarmDragAndReleaseSwipeBar(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(modifier = Modifier.size(4.dp, 16.dp).background(Color.Black.copy(alpha = 0.45f), CircleShape))
-                            Box(modifier = Modifier.size(4.dp, 20.dp).background(Color.Black.copy(alpha = 0.65f), CircleShape))
-                            Box(modifier = Modifier.size(4.dp, 16.dp).background(Color.Black.copy(alpha = 0.45f), CircleShape))
+                            Box(modifier = Modifier.size(4.dp, 16.dp).background(onAccentColor.copy(alpha = 0.55f), CircleShape))
+                            Box(modifier = Modifier.size(4.dp, 20.dp).background(onAccentColor.copy(alpha = 0.85f), CircleShape))
+                            Box(modifier = Modifier.size(4.dp, 16.dp).background(onAccentColor.copy(alpha = 0.55f), CircleShape))
                         }
                     }
                 }
@@ -1044,7 +1083,7 @@ private fun AlarmDragAndReleaseSwipeBar(
 
         Text(
             text = "Отложить на $snoozeMinutes мин (влево) • Сбросить (вправо)",
-            color = Color.Gray,
+            color = secondaryColor,
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium
         )
@@ -1058,6 +1097,10 @@ private fun TimerOneWaySwipeBar(
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val trackColor = MaterialTheme.colorScheme.surface
+    val trackBorder = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+    val secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val onAccentColor = MaterialTheme.colorScheme.onPrimary
 
     var containerWidthPx by remember { mutableFloatStateOf(0f) }
     val thumbWidth = 64.dp
@@ -1076,8 +1119,8 @@ private fun TimerOneWaySwipeBar(
             .height(68.dp)
             .onSizeChanged { containerWidthPx = it.width.toFloat() }
             .clip(RoundedCornerShape(34.dp))
-            .background(Color(0xFF181B22))
-            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(34.dp))
+            .background(trackColor)
+            .border(1.dp, trackBorder, RoundedCornerShape(34.dp))
             .pointerInput(maxDragPx) {
                 detectHorizontalDragGestures(
                     onDragEnd = {
@@ -1115,8 +1158,8 @@ private fun TimerOneWaySwipeBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("Проведи вправо для сброса", color = Color.Gray, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = Color.Gray.copy(alpha = 0.5f), modifier = Modifier.size(18.dp))
+            Text("Проведи вправо для сброса", color = secondaryColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = secondaryColor.copy(alpha = 0.6f), modifier = Modifier.size(18.dp))
         }
 
         Box(
@@ -1130,7 +1173,7 @@ private fun TimerOneWaySwipeBar(
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                 contentDescription = null,
-                tint = Color.Black,
+                tint = onAccentColor,
                 modifier = Modifier.size(24.dp)
             )
         }
@@ -1141,6 +1184,7 @@ private fun TimerOneWaySwipeBar(
 private fun RollingAlertTimeText(
     formattedTime: String,
     accentColor: Color,
+    textColor: Color,
     isLongText: Boolean
 ) {
     val hasDigits = remember(formattedTime) { formattedTime.any { it.isDigit() } }
@@ -1150,7 +1194,7 @@ private fun RollingAlertTimeText(
             text = formattedTime,
             fontSize = 44.sp,
             fontWeight = FontWeight.ExtraBold,
-            color = Color.White,
+            color = textColor,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth()
         )
@@ -1170,7 +1214,7 @@ private fun RollingAlertTimeText(
                     text = char.toString(),
                     fontSize = if (char != ':' && char != ' ') (fontSize.value * 0.45f).sp else fontSize,
                     fontWeight = FontWeight.Bold,
-                    color = if (char != ':' && char != ' ') accentColor else Color.White.copy(alpha = 0.6f),
+                    color = if (char != ':' && char != ' ') accentColor else textColor.copy(alpha = 0.6f),
                     modifier = Modifier.padding(horizontal = if (char == ' ') 2.dp else 1.dp)
                 )
             } else {
@@ -1197,7 +1241,7 @@ private fun RollingAlertTimeText(
                         text = targetChar.toString(),
                         fontSize = fontSize,
                         fontWeight = FontWeight.ExtraBold,
-                        color = Color.White
+                        color = textColor
                     )
                 }
             }
@@ -1205,10 +1249,22 @@ private fun RollingAlertTimeText(
     }
 }
 
-@Preview(name = "Alarm Alert (Будильник: Свайп)", showBackground = true, backgroundColor = 0xFF07080A)
+@Preview(name = "Alarm Alert - Dark", showBackground = true, backgroundColor = 0xFF07080A)
 @Composable
-private fun AlarmAlertPreview_Alarm() {
-    PureClockTheme {
+private fun AlarmAlertPreview_AlarmDark() {
+    PureClockTheme(themeMode = "DARK", accentColor = Color(0xFF00E676)) {
+        AlarmAlertContent(
+            isTimer = false,
+            displayLabel = "Подъем на работу",
+            timerDurationDisplay = "07:30"
+        )
+    }
+}
+
+@Preview(name = "Alarm Alert - Light", showBackground = true, backgroundColor = 0xFFEEF1F6)
+@Composable
+private fun AlarmAlertPreview_AlarmLight() {
+    PureClockTheme(themeMode = "LIGHT", accentColor = Color(0xFF00E676)) {
         AlarmAlertContent(
             isTimer = false,
             displayLabel = "Подъем на работу",
@@ -1220,7 +1276,7 @@ private fun AlarmAlertPreview_Alarm() {
 @Preview(name = "Alarm Alert (Таймер 5 мин)", showBackground = true, backgroundColor = 0xFF07080A)
 @Composable
 private fun AlarmAlertPreview_Timer() {
-    PureClockTheme {
+    PureClockTheme(themeMode = "DARK", accentColor = Color(0xFF00E676)) {
         AlarmAlertContent(
             isTimer = true,
             displayLabel = "Варка спагетти",

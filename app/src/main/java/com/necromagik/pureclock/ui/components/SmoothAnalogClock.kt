@@ -262,10 +262,19 @@ fun SmoothAnalogClock(
         isFlickering = false
     }
 
-    val clockFaceBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-    val clockOutline = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+    val isDark = themeConfig.isDark
+    val clockFaceBg = if (isDark) {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    val clockOutline = if (isDark) {
+        MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+    } else {
+        MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)
+    }
     val hourHandColor = MaterialTheme.colorScheme.onBackground
-    val minuteHandColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
+    val minuteHandColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.78f)
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,

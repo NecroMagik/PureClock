@@ -53,6 +53,8 @@ import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.seconds
+import java.time.LocalDateTime
+import java.time.LocalTime
 
 private val RU_LOCALE = Locale.forLanguageTag("ru")
 
@@ -107,41 +109,51 @@ fun AlarmListScreen(
     }
 
     val prefs = remember(context) { context.getSharedPreferences("pureclock_prefs", Context.MODE_PRIVATE) }
-    var isCardView by remember {
-        mutableStateOf(prefs.getBoolean("is_alarm_card_view", true))
+    var isCardView by remember { mutableStateOf(prefs.getBoolean("is_alarm_card_view", true)) }
+
+    // 1. Живое время (объявлено до расчёта карточек и ближайшего сигнала)
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowMillis = System.currentTimeMillis()
+            delay(1.seconds)
+        }
     }
 
+    val currentMinuteKey = nowMillis / 60_000L
+    val nowDateTime = remember(currentMinuteKey) {
+        Instant.ofEpochMilli(nowMillis).atZone(ZoneId.systemDefault()).toLocalDateTime()
+    }
+
+    // 2. Разделение будильников на основные и сценарные
     val validScenarioIds = remember(scenarios) { scenarios.map { it.id }.toSet() }
     val boundAlarmIds = remember(alarmBindings, validScenarioIds) {
         alarmBindings.filterValues { validScenarioIds.contains(it) }.keys
     }
 
-    val mainEntries = remember(alarms, boundAlarmIds) {
+    val mainEntries = remember(alarms, boundAlarmIds, nowDateTime) {
         alarms
             .filterNot { boundAlarmIds.contains(it.id) }
             .map { alarm ->
                 UnifiedAlarmEntry(
                     key = "db_${alarm.id}",
-                    uiModel = alarm.toUiModel(),
-                    dbAlarm = alarm,
-                    linkedScenario = null,
-                    isStandaloneScenario = false
+                    uiModel = alarm.toUiModel(nowDateTime),
+                    dbAlarm = alarm
                 )
             }
     }
 
-    val scenarioEntries = remember(alarms, boundAlarmIds, scenarios, alarmBindings) {
+    val scenarioEntries = remember(alarms, boundAlarmIds, scenarios, alarmBindings, nowDateTime) {
         val dbBoundList = alarms
             .filter { boundAlarmIds.contains(it.id) }
             .map { alarm ->
                 val scen = scenaryRepository.getScenarioForAlarm(alarm.id)
-                val baseUi = alarm.toUiModel()
+                val baseUi = alarm.toUiModel(nowDateTime)
                 UnifiedAlarmEntry(
                     key = "db_${alarm.id}",
                     uiModel = if (scen != null) baseUi.copy(label = "${baseUi.label} • ${scen.title}") else baseUi,
                     dbAlarm = alarm,
-                    linkedScenario = scen,
-                    isStandaloneScenario = false
+                    linkedScenario = scen
                 )
             }
 
@@ -160,7 +172,6 @@ fun AlarmListScreen(
                         isEnabled = scen.isEnabled,
                         isSkippedToday = false
                     ),
-                    dbAlarm = null,
                     linkedScenario = scen,
                     isStandaloneScenario = true
                 )
@@ -169,6 +180,7 @@ fun AlarmListScreen(
         dbBoundList + standaloneList
     }
 
+    // 3. Состояния вкладок, выделения и диалогов
     val hasAnyScenarioAlarms = scenarioEntries.isNotEmpty()
     var selectedSubTab by remember { mutableStateOf(AlarmSubTab.MAIN) }
 
@@ -189,6 +201,10 @@ fun AlarmListScreen(
     var alarmToDisable by remember { mutableStateOf<AlarmEntity?>(null) }
     var pendingDeletion by remember { mutableStateOf<PendingDeletionRequest?>(null) }
 
+    LaunchedEffect(selectedSubTab) {
+        selectedEntryKeys = emptySet()
+    }
+
     BackHandler(enabled = isSelectionMode || alarmToDisable != null || pendingDeletion != null) {
         when {
             pendingDeletion != null -> pendingDeletion = null
@@ -197,10 +213,7 @@ fun AlarmListScreen(
         }
     }
 
-    LaunchedEffect(selectedSubTab) {
-        selectedEntryKeys = emptySet()
-    }
-
+    // 4. Разрешения и ближайший активный будильник
     val postNotificationLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) {}
@@ -208,32 +221,20 @@ fun AlarmListScreen(
     var isAllPermissionsGranted by remember {
         mutableStateOf(PermissionHelper.hasAllRequiredPermissions(context))
     }
-
-    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
-
     DisposableEffect(Unit) {
         isAllPermissionsGranted = PermissionHelper.hasAllRequiredPermissions(context)
         onDispose {}
     }
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            nowMillis = System.currentTimeMillis()
-            delay(1.seconds)
-        }
-    }
-
     val randomQuote = remember(alarms.none { it.isEnabled }) { OFF_QUOTES.random() }
 
     val nearestActiveAlarmInfo = remember(alarms, nowMillis) {
-        val enabledAlarms = alarms.filter { it.isEnabled }
-        if (enabledAlarms.isEmpty()) null
-        else {
-            enabledAlarms
-                .map { alarm -> alarm to scheduler.calculateTriggerTime(alarm) }
-                .filter { it.second > nowMillis }
-                .minByOrNull { it.second }
-        }
+        alarms
+            .asSequence()
+            .filter { it.isEnabled }
+            .map { alarm -> alarm to scheduler.calculateTriggerTime(alarm) }
+            .filter { it.second > nowMillis }
+            .minByOrNull { it.second }
     }
 
     fun requestDeletionFor(entriesToDelete: List<UnifiedAlarmEntry>) {
@@ -251,50 +252,49 @@ fun AlarmListScreen(
         )
     }
 
+    val handleEntryToggle: (UnifiedAlarmEntry) -> Unit = { entry ->
+        val dbAlarm = entry.dbAlarm
+        if (dbAlarm != null) {
+            if (dbAlarm.isEnabled && dbAlarm.skippedDateMillis == null && (dbAlarm.daysOfWeek != 0 || !dbAlarm.extraDatesStr.isNullOrBlank())) {
+                alarmToDisable = dbAlarm
+            } else {
+                onToggleAlarm(dbAlarm, !dbAlarm.isEnabled || dbAlarm.skippedDateMillis != null)
+            }
+        } else if (entry.linkedScenario != null) {
+            scenaryRepository.toggleScenario(entry.linkedScenario.id, !entry.linkedScenario.isEnabled)
+        }
+    }
+
+    val handleEntryEdit: (UnifiedAlarmEntry) -> Unit = { entry ->
+        selectedEntryKeys = emptySet()
+        entry.dbAlarm?.let(onEditAlarmClick)
+    }
+
+    val toggleKeySelection: (String) -> Unit = { key ->
+        selectedEntryKeys = if (selectedEntryKeys.contains(key)) {
+            selectedEntryKeys - key
+        } else {
+            selectedEntryKeys + key
+        }
+    }
+
+    // 5. Основная разметка
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            AnimatedVisibility(
+            AlarmSelectionTopBar(
                 visible = isSelectionMode,
-                enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut()
-            ) {
-                TopAppBar(
-                    title = {
-                        Text(
-                            text = "Выбрано: ${selectedEntryKeys.size}",
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontWeight = FontWeight.Bold
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = { selectedEntryKeys = emptySet() }, modifier = Modifier.bounceClick()) {
-                            Icon(Icons.Default.Close, contentDescription = "Отмена", tint = MaterialTheme.colorScheme.onSurface)
-                        }
-                    },
-                    actions = {
-                        IconButton(
-                            onClick = {
-                                val allKeys = currentDisplayedEntries.map { it.key }.toSet()
-                                selectedEntryKeys = if (selectedEntryKeys.size == allKeys.size) emptySet() else allKeys
-                            },
-                            modifier = Modifier.bounceClick()
-                        ) {
-                            Icon(Icons.Default.SelectAll, contentDescription = "Выбрать все", tint = MaterialTheme.colorScheme.onSurface)
-                        }
-                        IconButton(
-                            onClick = {
-                                val chosen = currentDisplayedEntries.filter { selectedEntryKeys.contains(it.key) }
-                                requestDeletionFor(chosen)
-                            },
-                            modifier = Modifier.bounceClick()
-                        ) {
-                            Icon(Icons.Default.Delete, contentDescription = "Удалить выбранные", tint = MaterialTheme.colorScheme.error)
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
-                )
-            }
+                selectedCount = selectedEntryKeys.size,
+                onClearSelection = { selectedEntryKeys = emptySet() },
+                onToggleSelectAll = {
+                    val allKeys = currentDisplayedEntries.map { it.key }.toSet()
+                    selectedEntryKeys = if (selectedEntryKeys.size == allKeys.size) emptySet() else allKeys
+                },
+                onDeleteSelected = {
+                    val chosen = currentDisplayedEntries.filter { selectedEntryKeys.contains(it.key) }
+                    requestDeletionFor(chosen)
+                }
+            )
         }
     ) { innerPadding ->
         Column(
@@ -314,83 +314,31 @@ fun AlarmListScreen(
                     tabs = AlarmSubTab.entries.map { it.title },
                     selectedIndex = selectedSubTab.ordinal,
                     accentColor = themeConfig.accentColor,
-                    onTabSelected = { index ->
-                        selectedSubTab = AlarmSubTab.entries[index]
-                    },
+                    onTabSelected = { index -> selectedSubTab = AlarmSubTab.entries[index] },
                     modifier = Modifier.padding(bottom = 12.dp)
                 )
             }
 
             if (!isAllPermissionsGranted) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 12.dp)
-                        .pure3DEffect(
-                            shape = cardShape,
-                            accentColor = Color(0xFFFF9800),
-                            depthDp = themeConfig.depthIntensityDp,
-                            is3dEnabled = themeConfig.is3dEnabled,
-                            isGlowEnabled = themeConfig.isGlowEnabled,
-                            surfaceColor = MaterialTheme.colorScheme.surface
-                        )
-                        .padding(18.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFFFF9800).copy(alpha = 0.15f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFF9800))
-                        }
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Требуются разрешения",
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp
-                            )
-                            val subtitle = when {
-                                !PermissionHelper.hasNotificationPermission(context) -> "Разрешите отправку уведомлений"
-                                !PermissionHelper.hasExactAlarmPermission(context) -> "Разрешите точные будильники"
-                                !PermissionHelper.hasFullScreenIntentPermission(context) -> "Разрешите полноэкранные сигналы"
-                                else -> "Настройте параметры работы приложения"
-                            }
-                            Text(text = subtitle, color = Color.Gray, fontSize = 11.sp)
-                        }
-                        TextButton(
-                            onClick = {
-                                when {
-                                    !PermissionHelper.hasNotificationPermission(context) -> {
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                            postNotificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                        }
-                                    }
-                                    !PermissionHelper.hasExactAlarmPermission(context) -> {
-                                        PermissionHelper.openExactAlarmSettings(context)
-                                    }
-                                    !PermissionHelper.hasFullScreenIntentPermission(context) -> {
-                                        PermissionHelper.openFullScreenIntentSettings(context)
-                                    }
-                                    else -> {
-                                        PermissionHelper.openAppSettings(context)
-                                    }
+                PermissionsWarningBanner(
+                    cardShape = cardShape,
+                    onRequestPermission = {
+                        when {
+                            !PermissionHelper.hasNotificationPermission(context) -> {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    postNotificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 }
-                            },
-                            modifier = Modifier.bounceClick()
-                        ) {
-                            Text("Выдать", color = themeConfig.accentColor, fontWeight = FontWeight.Bold)
+                            }
+                            !PermissionHelper.hasExactAlarmPermission(context) -> {
+                                PermissionHelper.openExactAlarmSettings(context)
+                            }
+                            !PermissionHelper.hasFullScreenIntentPermission(context) -> {
+                                PermissionHelper.openFullScreenIntentSettings(context)
+                            }
+                            else -> PermissionHelper.openAppSettings(context)
                         }
                     }
-                }
+                )
             }
 
             AnimatedContent(
@@ -403,99 +351,18 @@ fun AlarmListScreen(
                 } else {
                     Column {
                         if (!isSelectionMode) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 14.dp)
-                                    .pure3DEffect(
-                                        shape = cardShape,
-                                        accentColor = themeConfig.accentColor,
-                                        depthDp = themeConfig.depthIntensityDp,
-                                        is3dEnabled = themeConfig.is3dEnabled,
-                                        isGlowEnabled = themeConfig.isGlowEnabled,
-                                        surfaceColor = MaterialTheme.colorScheme.surface
-                                    )
-                                    .padding(18.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(42.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(themeConfig.accentColor.copy(alpha = 0.15f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = if (nearestActiveAlarmInfo != null) Icons.Default.Schedule else Icons.Default.Bedtime,
-                                            contentDescription = null,
-                                            tint = themeConfig.accentColor,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(14.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        if (nearestActiveAlarmInfo != null) {
-                                            val (alarm, triggerMillis) = nearestActiveAlarmInfo
-                                            val duration = Duration.between(Instant.now(), Instant.ofEpochMilli(triggerMillis))
-                                            val totalMinutes = duration.toMinutes()
-                                            val days = totalMinutes / (24 * 60)
-                                            val hours = (totalMinutes / 60) % 24
-                                            val minutes = totalMinutes % 60
-
-                                            val timeText = String.format(Locale.ROOT, "%02d:%02d", alarm.hour, alarm.minute)
-                                            val countdownText = buildString {
-                                                append("Через ")
-                                                if (days > 0) append("$days дн ")
-                                                if (hours > 0 || days > 0) append("$hours ч ")
-                                                append("$minutes мин")
-                                            }
-
-                                            Text("Ближайший сигнал в $timeText", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
-                                            Text(countdownText, fontSize = 12.sp, color = themeConfig.accentColor, fontWeight = FontWeight.SemiBold)
-                                        } else {
-                                            Text("Все будильники выключены", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
-                                            Text(randomQuote, fontSize = 12.sp, color = Color.Gray, lineHeight = 16.sp)
-                                        }
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            val newMode = !isCardView
-                                            isCardView = newMode
-                                            prefs.edit { putBoolean("is_alarm_card_view", newMode) }
-                                        },
-                                        modifier = Modifier.bounceClick()
-                                    ) {
-                                        Icon(
-                                            imageVector = if (isCardView) Icons.Default.GridView else Icons.Default.ViewDay,
-                                            contentDescription = "Сменить вид",
-                                            tint = themeConfig.accentColor
-                                        )
-                                    }
+                            NearestAlarmHeaderCard(
+                                nearestActiveAlarmInfo = nearestActiveAlarmInfo,
+                                nowMillis = nowMillis,
+                                randomQuote = randomQuote,
+                                isCardView = isCardView,
+                                cardShape = cardShape,
+                                onToggleViewMode = {
+                                    val newMode = !isCardView
+                                    isCardView = newMode
+                                    prefs.edit { putBoolean("is_alarm_card_view", newMode) }
                                 }
-                            }
-                        }
-
-                        val handleEntryToggle: (UnifiedAlarmEntry) -> Unit = { entry ->
-                            val dbAlarm = entry.dbAlarm
-                            if (dbAlarm != null) {
-                                if (dbAlarm.isEnabled && dbAlarm.skippedDateMillis == null && (dbAlarm.daysOfWeek != 0 || !dbAlarm.extraDatesStr.isNullOrBlank())) {
-                                    alarmToDisable = dbAlarm
-                                } else {
-                                    onToggleAlarm(dbAlarm, !dbAlarm.isEnabled || dbAlarm.skippedDateMillis != null)
-                                }
-                            } else if (entry.linkedScenario != null) {
-                                scenaryRepository.toggleScenario(entry.linkedScenario.id, !entry.linkedScenario.isEnabled)
-                            }
-                        }
-
-                        val handleEntryEdit: (UnifiedAlarmEntry) -> Unit = { entry ->
-                            selectedEntryKeys = emptySet()
-                            if (entry.dbAlarm != null) {
-                                onEditAlarmClick(entry.dbAlarm)
-                            }
+                            )
                         }
 
                         AnimatedContent(
@@ -520,13 +387,7 @@ fun AlarmListScreen(
                                                 onToggle = { handleEntryToggle(entry) },
                                                 onEditClick = { handleEntryEdit(entry) },
                                                 onLongClick = { selectedEntryKeys = selectedEntryKeys + entry.key },
-                                                onSelectToggle = {
-                                                    selectedEntryKeys = if (selectedEntryKeys.contains(entry.key)) {
-                                                        selectedEntryKeys - entry.key
-                                                    } else {
-                                                        selectedEntryKeys + entry.key
-                                                    }
-                                                },
+                                                onSelectToggle = { toggleKeySelection(entry.key) },
                                                 onDeleteSingleClick = { requestDeletionFor(listOf(entry)) }
                                             )
                                         }
@@ -547,13 +408,7 @@ fun AlarmListScreen(
                                                 onToggle = { handleEntryToggle(entry) },
                                                 onEditClick = { handleEntryEdit(entry) },
                                                 onLongClick = { selectedEntryKeys = selectedEntryKeys + entry.key },
-                                                onSelectToggle = {
-                                                    selectedEntryKeys = if (selectedEntryKeys.contains(entry.key)) {
-                                                        selectedEntryKeys - entry.key
-                                                    } else {
-                                                        selectedEntryKeys + entry.key
-                                                    }
-                                                },
+                                                onSelectToggle = { toggleKeySelection(entry.key) },
                                                 onDeleteSingleClick = { requestDeletionFor(listOf(entry)) }
                                             )
                                         }
@@ -567,44 +422,272 @@ fun AlarmListScreen(
         }
     }
 
+    // 6. Диалоги подтверждения
     pendingDeletion?.let { req ->
-        var selectedScenarioIdsToDelete by remember(req) {
-            mutableStateOf(req.distinctScenarios.map { it.id }.toSet())
-        }
+        AlarmPendingDeletionDialog(
+            request = req,
+            alarms = alarms,
+            alarmBindings = alarmBindings,
+            scenaryRepository = scenaryRepository,
+            onDeleteAlarms = onDeleteAlarms,
+            onUpdateRequest = { pendingDeletion = it },
+            onFinished = {
+                selectedEntryKeys = emptySet()
+                pendingDeletion = null
+            },
+            onDismiss = { pendingDeletion = null }
+        )
+    }
 
-        AlertDialog(
-            onDismissRequest = { pendingDeletion = null },
+    alarmToDisable?.let { alarm ->
+        AlarmDisableDialog(
+            alarm = alarm,
+            scheduler = scheduler,
+            onSkipOnce = { triggerMillis ->
+                onSkipNextAlarm(alarm, triggerMillis)
+                alarmToDisable = null
+            },
+            onDisableAll = {
+                onToggleAlarm(alarm, false)
+                alarmToDisable = null
+            },
+            onDismiss = { alarmToDisable = null }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AlarmSelectionTopBar(
+    visible: Boolean,
+    selectedCount: Int,
+    onClearSelection: () -> Unit,
+    onToggleSelectAll: () -> Unit,
+    onDeleteSelected: () -> Unit
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
+        exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut()
+    ) {
+        TopAppBar(
             title = {
-                val titleText = when {
-                    !req.isScenarioTab -> if (req.entries.size == 1) "Удалить будильник?" else "Удалить будильники (${req.entries.size})?"
-                    req.step == 1 -> "Удаление сценарного будильника"
-                    else -> "Выберите сценарии для удаления"
-                }
                 Text(
-                    text = titleText,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
-                    color = MaterialTheme.colorScheme.onSurface
+                    text = "Выбрано: $selectedCount",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold
                 )
             },
-            text = {
-                if (!req.isScenarioTab) {
+            navigationIcon = {
+                IconButton(onClick = onClearSelection, modifier = Modifier.bounceClick()) {
+                    Icon(Icons.Default.Close, contentDescription = "Отмена", tint = MaterialTheme.colorScheme.onSurface)
+                }
+            },
+            actions = {
+                IconButton(onClick = onToggleSelectAll, modifier = Modifier.bounceClick()) {
+                    Icon(Icons.Default.SelectAll, contentDescription = "Выбрать все", tint = MaterialTheme.colorScheme.onSurface)
+                }
+                IconButton(onClick = onDeleteSelected, modifier = Modifier.bounceClick()) {
+                    Icon(Icons.Default.Delete, contentDescription = "Удалить выбранные", tint = MaterialTheme.colorScheme.error)
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
+        )
+    }
+}
+
+@Composable
+private fun PermissionsWarningBanner(
+    cardShape: RoundedCornerShape,
+    onRequestPermission: () -> Unit
+) {
+    val context = LocalContext.current
+    val themeConfig = LocalPureClockConfig.current
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 12.dp)
+            .pure3DEffect(
+                shape = cardShape,
+                accentColor = Color(0xFFFF9800),
+                depthDp = themeConfig.depthIntensityDp,
+                is3dEnabled = themeConfig.is3dEnabled,
+                isGlowEnabled = themeConfig.isGlowEnabled,
+                surfaceColor = MaterialTheme.colorScheme.surface
+            )
+            .padding(18.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFFFF9800).copy(alpha = 0.15f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFF9800))
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Требуются разрешения",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
+                val subtitle = when {
+                    !PermissionHelper.hasNotificationPermission(context) -> "Разрешите отправку уведомлений"
+                    !PermissionHelper.hasExactAlarmPermission(context) -> "Разрешите точные будильники"
+                    !PermissionHelper.hasFullScreenIntentPermission(context) -> "Разрешите полноэкранные сигналы"
+                    else -> "Настройте параметры работы приложения"
+                }
+                Text(text = subtitle, color = Color.Gray, fontSize = 11.sp)
+            }
+            TextButton(onClick = onRequestPermission, modifier = Modifier.bounceClick()) {
+                Text("Выдать", color = themeConfig.accentColor, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NearestAlarmHeaderCard(
+    nearestActiveAlarmInfo: Pair<AlarmEntity, Long>?,
+    nowMillis: Long,
+    randomQuote: String,
+    isCardView: Boolean,
+    cardShape: RoundedCornerShape,
+    onToggleViewMode: () -> Unit
+) {
+    val themeConfig = LocalPureClockConfig.current
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 14.dp)
+            .pure3DEffect(
+                shape = cardShape,
+                accentColor = themeConfig.accentColor,
+                depthDp = themeConfig.depthIntensityDp,
+                is3dEnabled = themeConfig.is3dEnabled,
+                isGlowEnabled = themeConfig.isGlowEnabled,
+                surfaceColor = MaterialTheme.colorScheme.surface
+            )
+            .padding(18.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(themeConfig.accentColor.copy(alpha = 0.15f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (nearestActiveAlarmInfo != null) Icons.Default.Schedule else Icons.Default.Bedtime,
+                    contentDescription = null,
+                    tint = themeConfig.accentColor,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                if (nearestActiveAlarmInfo != null) {
+                    val (alarm, triggerMillis) = nearestActiveAlarmInfo
+                    val duration = Duration.between(
+                        Instant.ofEpochMilli(nowMillis),
+                        Instant.ofEpochMilli(triggerMillis)
+                    )
+                    val totalMinutes = duration.toMinutes().coerceAtLeast(0L)
+                    val days = totalMinutes / (24 * 60)
+                    val hours = (totalMinutes / 60) % 24
+                    val minutes = totalMinutes % 60
+
+                    val timeText = String.format(Locale.ROOT, "%02d:%02d", alarm.hour, alarm.minute)
+                    val countdownText = buildString {
+                        append("Через ")
+                        if (days > 0) append("$days дн ")
+                        if (hours > 0 || days > 0) append("$hours ч ")
+                        append("$minutes мин")
+                    }
+
+                    Text("Ближайший сигнал в $timeText", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
+                    Text(countdownText, fontSize = 12.sp, color = themeConfig.accentColor, fontWeight = FontWeight.SemiBold)
+                } else {
+                    Text("Все будильники выключены", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                    Text(randomQuote, fontSize = 12.sp, color = Color.Gray, lineHeight = 16.sp)
+                }
+            }
+            IconButton(onClick = onToggleViewMode, modifier = Modifier.bounceClick()) {
+                Icon(
+                    imageVector = if (isCardView) Icons.Default.GridView else Icons.Default.ViewDay,
+                    contentDescription = "Сменить вид",
+                    tint = themeConfig.accentColor
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlarmPendingDeletionDialog(
+    request: PendingDeletionRequest,
+    alarms: List<AlarmEntity>,
+    alarmBindings: Map<Long, String>,
+    scenaryRepository: ScenaryRepository,
+    onDeleteAlarms: (List<AlarmEntity>) -> Unit,
+    onUpdateRequest: (PendingDeletionRequest) -> Unit,
+    onFinished: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val themeConfig = LocalPureClockConfig.current
+    var selectedScenarioIdsToDelete by remember(request) {
+        mutableStateOf(request.distinctScenarios.map { it.id }.toSet())
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            val titleText = when {
+                !request.isScenarioTab -> if (request.entries.size == 1) "Удалить будильник?" else "Удалить будильники (${request.entries.size})?"
+                request.step == 1 -> "Удаление сценарного будильника"
+                else -> "Выберите сценарии для удаления"
+            }
+            Text(
+                text = titleText,
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        },
+        text = {
+            when {
+                !request.isScenarioTab -> {
                     Text(
-                        text = if (req.entries.size == 1) {
-                            "Будильник на ${req.entries.first().uiModel.time} будет безвозвратно удалён."
+                        text = if (request.entries.size == 1) {
+                            "Будильник на ${request.entries.first().uiModel.time} будет безвозвратно удалён."
                         } else {
-                            "Выбранные будильники (${req.entries.size} шт.) будут безвозвратно удалены."
+                            "Выбранные будильники (${request.entries.size} шт.) будут безвозвратно удалены."
                         },
                         fontSize = 14.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
                     )
-                } else if (req.step == 1) {
+                }
+                request.step == 1 -> {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            text = if (req.distinctScenarios.size == 1) {
-                                "Связанный сценарий: «${req.distinctScenarios.first().title}». Что именно вы хотите удалить?"
+                            text = if (request.distinctScenarios.size == 1) {
+                                "Связанный сценарий: «${request.distinctScenarios.first().title}». Что именно вы хотите удалить?"
                             } else {
-                                "Выбраны будильники из ${req.distinctScenarios.size} разных сценариев. Выберите действие:"
+                                "Выбраны будильники из ${request.distinctScenarios.size} разных сценариев. Выберите действие:"
                             },
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
@@ -616,16 +699,13 @@ fun AlarmListScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .bounceClick {
-                                    val dbToDelete = req.entries.mapNotNull { it.dbAlarm }
+                                    val dbToDelete = request.entries.mapNotNull { it.dbAlarm }
                                     dbToDelete.forEach { scenaryRepository.bindAlarmToScenario(it.id, null) }
-                                    if (dbToDelete.isNotEmpty()) {
-                                        onDeleteAlarms(dbToDelete)
-                                    }
-                                    req.entries.filter { it.isStandaloneScenario }.forEach {
+                                    if (dbToDelete.isNotEmpty()) onDeleteAlarms(dbToDelete)
+                                    request.entries.filter { it.isStandaloneScenario }.forEach {
                                         it.linkedScenario?.let { sc -> scenaryRepository.deleteScenario(sc.id) }
                                     }
-                                    selectedEntryKeys = emptySet()
-                                    pendingDeletion = null
+                                    onFinished()
                                 }
                         ) {
                             Row(
@@ -636,7 +716,7 @@ fun AlarmListScreen(
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column {
                                     Text(
-                                        text = if (req.entries.size == 1) "Удалить только будильник" else "Удалить только будильники (${req.entries.size})",
+                                        text = if (request.entries.size == 1) "Удалить только будильник" else "Удалить только будильники (${request.entries.size})",
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 14.sp,
                                         color = MaterialTheme.colorScheme.onSurface
@@ -656,18 +736,17 @@ fun AlarmListScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .bounceClick {
-                                    if (req.distinctScenarios.size > 1) {
-                                        pendingDeletion = req.copy(step = 2)
+                                    if (request.distinctScenarios.size > 1) {
+                                        onUpdateRequest(request.copy(step = 2))
                                     } else {
-                                        val scenId = req.distinctScenarios.first().id
+                                        val scenId = request.distinctScenarios.first().id
                                         val dbToDelete = alarms.filter { alarmBindings[it.id] == scenId } +
-                                                req.entries.mapNotNull { it.dbAlarm }
+                                                request.entries.mapNotNull { it.dbAlarm }
                                         scenaryRepository.deleteScenario(scenId)
                                         if (dbToDelete.isNotEmpty()) {
                                             onDeleteAlarms(dbToDelete.distinctBy { it.id })
                                         }
-                                        selectedEntryKeys = emptySet()
-                                        pendingDeletion = null
+                                        onFinished()
                                     }
                                 }
                         ) {
@@ -679,8 +758,8 @@ fun AlarmListScreen(
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column {
                                     Text(
-                                        text = if (req.distinctScenarios.size == 1) {
-                                            "Удалить целый сценарий «${req.distinctScenarios.first().title}»"
+                                        text = if (request.distinctScenarios.size == 1) {
+                                            "Удалить целый сценарий «${request.distinctScenarios.first().title}»"
                                         } else {
                                             "Удалить вместе со сценариями..."
                                         },
@@ -689,10 +768,10 @@ fun AlarmListScreen(
                                         color = MaterialTheme.colorScheme.error
                                     )
                                     Text(
-                                        text = if (req.distinctScenarios.size == 1) {
+                                        text = if (request.distinctScenarios.size == 1) {
                                             "Полное удаление сценария и его будильника"
                                         } else {
-                                            "Выбрать один конкретный или удалить все (${req.distinctScenarios.size})"
+                                            "Выбрать один конкретный или удалить все (${request.distinctScenarios.size})"
                                         },
                                         fontSize = 11.sp,
                                         color = Color.Gray
@@ -701,7 +780,8 @@ fun AlarmListScreen(
                             }
                         }
                     }
-                } else {
+                }
+                else -> {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             text = "Отметьте сценарии, которые нужно полностью удалить:",
@@ -709,32 +789,27 @@ fun AlarmListScreen(
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
                         )
 
-                        req.distinctScenarios.forEach { scen ->
+                        request.distinctScenarios.forEach { scen ->
                             val isChecked = selectedScenarioIdsToDelete.contains(scen.id)
+                            val toggleScenario = {
+                                selectedScenarioIdsToDelete = if (isChecked) {
+                                    selectedScenarioIdsToDelete - scen.id
+                                } else {
+                                    selectedScenarioIdsToDelete + scen.id
+                                }
+                            }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                                    .clickable {
-                                        selectedScenarioIdsToDelete = if (isChecked) {
-                                            selectedScenarioIdsToDelete - scen.id
-                                        } else {
-                                            selectedScenarioIdsToDelete + scen.id
-                                        }
-                                    }
+                                    .clickable { toggleScenario() }
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Checkbox(
                                     checked = isChecked,
-                                    onCheckedChange = {
-                                        selectedScenarioIdsToDelete = if (isChecked) {
-                                            selectedScenarioIdsToDelete - scen.id
-                                        } else {
-                                            selectedScenarioIdsToDelete + scen.id
-                                        }
-                                    },
+                                    onCheckedChange = { toggleScenario() },
                                     colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.error)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -746,171 +821,170 @@ fun AlarmListScreen(
                         }
                     }
                 }
-            },
-            confirmButton = {
-                if (!req.isScenarioTab) {
-                    Button(
-                        onClick = {
-                            val toDelete = req.entries.mapNotNull { it.dbAlarm }
-                            toDelete.forEach { scenaryRepository.bindAlarmToScenario(it.id, null) }
-                            onDeleteAlarms(toDelete)
-                            selectedEntryKeys = emptySet()
-                            pendingDeletion = null
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = Color.White
-                        ),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.bounceClick()
-                    ) {
-                        Text("Удалить", fontWeight = FontWeight.Bold)
-                    }
-                } else if (req.step == 2) {
-                    Button(
-                        enabled = selectedScenarioIdsToDelete.isNotEmpty(),
-                        onClick = {
-                            val dbToDelete = alarms.filter { alarm ->
-                                val scId = alarmBindings[alarm.id]
-                                scId != null && selectedScenarioIdsToDelete.contains(scId)
-                            }
-                            selectedScenarioIdsToDelete.forEach { scId ->
-                                scenaryRepository.deleteScenario(scId)
-                            }
-                            if (dbToDelete.isNotEmpty()) {
-                                onDeleteAlarms(dbToDelete)
-                            }
-                            selectedEntryKeys = emptySet()
-                            pendingDeletion = null
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = Color.White
-                        ),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.bounceClick()
-                    ) {
-                        val btnLabel = if (selectedScenarioIdsToDelete.size == req.distinctScenarios.size) {
-                            "Удалить оба сценария"
-                        } else {
-                            "Удалить выбранный (${selectedScenarioIdsToDelete.size})"
-                        }
-                        Text(btnLabel, fontWeight = FontWeight.Bold)
-                    }
-                }
-            },
-            dismissButton = {
-                TextButton(
+            }
+        },
+        confirmButton = {
+            if (!request.isScenarioTab) {
+                Button(
                     onClick = {
-                        if (req.isScenarioTab && req.step == 2) {
-                            pendingDeletion = req.copy(step = 1)
-                        } else {
-                            pendingDeletion = null
-                        }
+                        val toDelete = request.entries.mapNotNull { it.dbAlarm }
+                        toDelete.forEach { scenaryRepository.bindAlarmToScenario(it.id, null) }
+                        onDeleteAlarms(toDelete)
+                        onFinished()
                     },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.bounceClick()
                 ) {
-                    Text(if (req.isScenarioTab && req.step == 2) "Назад" else "Отмена", color = Color.Gray)
+                    Text("Удалить", fontWeight = FontWeight.Bold)
                 }
-            },
-            containerColor = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(24.dp)
-        )
+            } else if (request.step == 2) {
+                Button(
+                    enabled = selectedScenarioIdsToDelete.isNotEmpty(),
+                    onClick = {
+                        val dbToDelete = alarms.filter { alarm ->
+                            val scId = alarmBindings[alarm.id]
+                            scId != null && selectedScenarioIdsToDelete.contains(scId)
+                        }
+                        selectedScenarioIdsToDelete.forEach { scenaryRepository.deleteScenario(it) }
+                        if (dbToDelete.isNotEmpty()) onDeleteAlarms(dbToDelete)
+                        onFinished()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.bounceClick()
+                ) {
+                    val btnLabel = when {
+                        selectedScenarioIdsToDelete.size == request.distinctScenarios.size && request.distinctScenarios.size == 2 ->
+                            "Удалить оба сценария"
+                        selectedScenarioIdsToDelete.size == request.distinctScenarios.size ->
+                            "Удалить все (${request.distinctScenarios.size})"
+                        else ->
+                            "Удалить выбранные (${selectedScenarioIdsToDelete.size})"
+                    }
+                    Text(btnLabel, fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    if (request.isScenarioTab && request.step == 2) {
+                        onUpdateRequest(request.copy(step = 1))
+                    } else {
+                        onDismiss()
+                    }
+                },
+                modifier = Modifier.bounceClick()
+            ) {
+                Text(if (request.isScenarioTab && request.step == 2) "Назад" else "Отмена", color = Color.Gray)
+            }
+        },
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(24.dp)
+    )
+}
+
+@Composable
+private fun AlarmDisableDialog(
+    alarm: AlarmEntity,
+    scheduler: AlarmScheduler,
+    onSkipOnce: (Long) -> Unit,
+    onDisableAll: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val themeConfig = LocalPureClockConfig.current
+    val nextTriggerMillis = remember(alarm) { scheduler.calculateTriggerTime(alarm) }
+    val dateText = remember(nextTriggerMillis) {
+        val date = Instant.ofEpochMilli(nextTriggerMillis).atZone(ZoneId.systemDefault()).toLocalDate()
+        val today = LocalDate.now()
+        val dayPrefix = if (date == today.plusDays(1)) "Завтра, " else ""
+        dayPrefix + date.format(DateTimeFormatter.ofPattern("d MMMM", RU_LOCALE))
     }
 
-    alarmToDisable?.let { alarm ->
-        val nextTriggerMillis = remember(alarm) { scheduler.calculateTriggerTime(alarm) }
-        val dateText = remember(nextTriggerMillis) {
-            val date = Instant.ofEpochMilli(nextTriggerMillis).atZone(ZoneId.systemDefault()).toLocalDate()
-            val today = java.time.LocalDate.now()
-            val dayPrefix = if (date == today.plusDays(1)) "Завтра, " else ""
-            dayPrefix + date.format(DateTimeFormatter.ofPattern("d MMMM", RU_LOCALE))
-        }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = String.format(Locale.ROOT, "%02d:%02d", alarm.hour, alarm.minute),
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = themeConfig.accentColor
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Отключение сигнала",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Выберите действие для повторяющегося будильника:",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                )
 
-        AlertDialog(
-            onDismissRequest = { alarmToDisable = null },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = String.format(Locale.ROOT, "%02d:%02d", alarm.hour, alarm.minute),
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = themeConfig.accentColor
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Отключение сигнала",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Выберите действие для повторяющегося будильника:",
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                    )
-
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .bounceClick {
-                                onSkipNextAlarm(alarm, nextTriggerMillis)
-                                alarmToDisable = null
-                            }
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bounceClick { onSkipOnce(nextTriggerMillis) }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Default.EventBusy, contentDescription = null, tint = themeConfig.accentColor)
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text("Пропустить 1 раз: $dateText", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
-                                Text("Будильник останется активным и сработает в следующий день", fontSize = 11.sp, color = Color.Gray)
-                            }
-                        }
-                    }
-
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .bounceClick {
-                                onToggleAlarm(alarm, false)
-                                alarmToDisable = null
-                            }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Default.PowerSettingsNew, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text("Отключить все повторы", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
-                                Text("Будильник будет выключен до ручного включения", fontSize = 11.sp, color = Color.Gray)
-                            }
+                        Icon(Icons.Default.EventBusy, contentDescription = null, tint = themeConfig.accentColor)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text("Пропустить 1 раз: $dateText", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                            Text("Будильник останется активным и сработает в следующий день", fontSize = 11.sp, color = Color.Gray)
                         }
                     }
                 }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { alarmToDisable = null }, modifier = Modifier.bounceClick()) {
-                    Text("Отмена", color = Color.Gray)
+
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bounceClick { onDisableAll() }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.PowerSettingsNew, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text("Отключить все повторы", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                            Text("Будильник будет выключен до ручного включения", fontSize = 11.sp, color = Color.Gray)
+                        }
+                    }
                 }
-            },
-            containerColor = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(24.dp)
-        )
-    }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.bounceClick()) {
+                Text("Отмена", color = Color.Gray)
+            }
+        },
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(24.dp)
+    )
 }
 
 @Composable
@@ -999,20 +1073,30 @@ private fun formatAlarmDateToken(date: LocalDate, today: LocalDate, isFirst: Boo
     }
 }
 
-private fun formatDatesList(dates: Collection<LocalDate>, today: LocalDate): String {
-    val sorted = dates.sorted()
-    return sorted.mapIndexed { index, date ->
-        formatAlarmDateToken(date, today, isFirst = index == 0)
-    }.joinToString(", ")
+private fun AlarmEntity.getUpcomingExtraDates(now: LocalDateTime): List<LocalDate> {
+    val alarmTime = LocalTime.of(hour, minute)
+    return parseExtraDates()
+        .filter { date -> LocalDateTime.of(date, alarmTime).isAfter(now) }
+        .sorted()
 }
 
-private fun AlarmEntity.toUiModel(): AlarmUiModel {
-    val formattedTime = String.format(Locale.ROOT, "%02d:%02d", hour, minute)
-    val today = LocalDate.now()
-    val systemZone = ZoneId.systemDefault()
+private fun formatNearestDateSummary(
+    upcomingDates: List<LocalDate>,
+    today: LocalDate,
+    isFirst: Boolean
+): String {
+    if (upcomingDates.isEmpty()) return ""
+    val nearestText = formatAlarmDateToken(upcomingDates.first(), today, isFirst = isFirst)
+    val restCount = upcomingDates.size - 1
+    return if (restCount > 0) "$nearestText (+$restCount)" else nearestText
+}
 
-    val extraDates = parseExtraDates()
-    val excludedDates = parseExcludedDates()
+private fun AlarmEntity.toUiModel(now: LocalDateTime = LocalDateTime.now()): AlarmUiModel {
+    val formattedTime = String.format(Locale.ROOT, "%02d:%02d", hour, minute)
+    val today = now.toLocalDate()
+
+    val upcomingExtraDates = getUpcomingExtraDates(now)
+    val activeExcludedDates = parseExcludedDates().filter { !it.isBefore(today) }
     val isSkipped = isEnabled && isSkipActive()
     val skippedDate = getSkippedLocalDate()
 
@@ -1038,27 +1122,23 @@ private fun AlarmEntity.toUiModel(): AlarmUiModel {
                             .replaceFirstChar { c -> if (c.isLowerCase()) c.titlecase(RU_LOCALE) else c.toString() }
                     }
             }
+            val extraToken = formatNearestDateSummary(upcomingExtraDates, today, isFirst = false)
             when {
-                extraDates.isNotEmpty() && excludedDates.isNotEmpty() ->
-                    "$base (+${formatDatesList(extraDates, today)}, ${getExcludedPlural(excludedDates.size)})"
-                extraDates.isNotEmpty() ->
-                    "$base, +${formatDatesList(extraDates, today)}"
-                excludedDates.isNotEmpty() ->
-                    "$base (${getExcludedPlural(excludedDates.size)})"
+                upcomingExtraDates.isNotEmpty() && activeExcludedDates.isNotEmpty() ->
+                    "$base (+$extraToken, ${getExcludedPlural(activeExcludedDates.size)})"
+                upcomingExtraDates.isNotEmpty() ->
+                    "$base, +$extraToken"
+                activeExcludedDates.isNotEmpty() ->
+                    "$base (${getExcludedPlural(activeExcludedDates.size)})"
                 else -> base
             }
         }
-        extraDates.isNotEmpty() -> {
-            formatDatesList(extraDates, today)
+        upcomingExtraDates.isNotEmpty() -> {
+            formatNearestDateSummary(upcomingExtraDates, today, isFirst = true)
         }
         else -> {
-            val calendar = java.util.Calendar.getInstance().apply {
-                set(java.util.Calendar.HOUR_OF_DAY, hour)
-                set(java.util.Calendar.MINUTE, minute)
-                set(java.util.Calendar.SECOND, 0)
-                set(java.util.Calendar.MILLISECOND, 0)
-            }
-            if (calendar.timeInMillis <= System.currentTimeMillis()) "Завтра" else "Сегодня"
+            val alarmToday = LocalDateTime.of(today, LocalTime.of(hour, minute))
+            if (!alarmToday.isAfter(now)) "Завтра" else "Сегодня"
         }
     }
 

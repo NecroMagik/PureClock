@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 data class PureClockThemeConfig(
     val accentColor: Color = Color.Unspecified,
     val cardCornerRadius: Dp = 24.dp,
+    val isDark: Boolean = true,
     val isAmoled: Boolean = false,
     val is3dEnabled: Boolean = true,
     val isGlowEnabled: Boolean = true,
@@ -27,7 +28,7 @@ val LocalPureClockConfig = staticCompositionLocalOf { PureClockThemeConfig() }
 @Composable
 fun PureClockTheme(
     themeMode: String = "SYSTEM",
-    isPureMonocolor: Boolean = false, // По умолчанию выключен чистый монохром для лучшего объема
+    isPureMonocolor: Boolean = false,
     accentColor: Color = SystemThemeUtils.rememberSystemAccentColor(),
     cardCornerRadiusDp: Int = 20,
     is3dEnabled: Boolean = true,
@@ -41,48 +42,53 @@ fun PureClockTheme(
         else -> isSystemInDarkTheme()
     }
 
-    // Для AMOLED фон #000000, но карточки (surface) должны быть контрастными (#141417), иначе нет объема
-    val darkBackground = if (isPureMonocolor) Color(0xFF000000) else Color(0xFF0C0D11)
-    val darkSurface = if (isPureMonocolor) Color(0xFF141417) else Color(0xFF171920)
+    val resolvedAccent = SystemThemeUtils.adaptAccentForTheme(accentColor, isDark = isDark)
+    val onAccent = SystemThemeUtils.getContrastingColor(resolvedAccent)
 
-    val lightBackground = if (isPureMonocolor) Color(0xFFFFFFFF) else Color(0xFFF3F4F8)
-    val lightSurface = if (isPureMonocolor) Color(0xFFFFFFFF) else Color(0xFFFEFEFE)
+    val darkBg = if (isPureMonocolor) PureBlack else DarkBackground
+    val darkCard = if (isPureMonocolor) DarkAmoledSurface else DarkSurface
+
+    // В светлой теме фон и карточки всегда разведены по яркости, иначе пропадает глубина
+    val lightBg = if (isPureMonocolor) PureWhite else LightBackground
+    val lightCard = if (isPureMonocolor) LightPureSurface else LightSurface
 
     val colorScheme = if (isDark) {
         darkColorScheme(
-            primary = accentColor,
-            onPrimary = SystemThemeUtils.getContrastingColor(accentColor),
-            primaryContainer = accentColor.copy(alpha = 0.2f),
-            onPrimaryContainer = accentColor,
-            secondary = accentColor,
-            secondaryContainer = accentColor.copy(alpha = 0.15f),
-            onSecondaryContainer = accentColor,
-            background = darkBackground,
-            onBackground = Color.White,
-            surface = darkSurface,
-            onSurface = Color.White,
-            surfaceVariant = Color(0xFF22242D),
-            onSurfaceVariant = Color(0xFFB0B3C0),
-            outline = Color(0xFF333644),
-            outlineVariant = Color(0xFF1E202A)
+            primary = resolvedAccent,
+            onPrimary = onAccent,
+            primaryContainer = resolvedAccent.copy(alpha = 0.20f),
+            onPrimaryContainer = resolvedAccent,
+            secondary = resolvedAccent,
+            onSecondary = onAccent,
+            secondaryContainer = resolvedAccent.copy(alpha = 0.16f),
+            onSecondaryContainer = resolvedAccent,
+            background = darkBg,
+            onBackground = DarkTextPrimary,
+            surface = darkCard,
+            onSurface = DarkTextPrimary,
+            surfaceVariant = DarkSurfaceVariant,
+            onSurfaceVariant = DarkTextSecondary,
+            outline = DarkOutline,
+            outlineVariant = DarkOutlineVariant
         )
     } else {
         lightColorScheme(
-            primary = accentColor,
-            onPrimary = SystemThemeUtils.getContrastingColor(accentColor),
-            primaryContainer = accentColor.copy(alpha = 0.15f),
-            onPrimaryContainer = accentColor,
-            secondary = accentColor,
-            secondaryContainer = accentColor.copy(alpha = 0.12f),
-            onSecondaryContainer = Color.Black,
-            background = lightBackground,
-            onBackground = Color.Black,
-            surface = lightSurface,
-            onSurface = Color.Black,
-            surfaceVariant = Color(0xFFE3E5ED),
-            onSurfaceVariant = Color(0xFF5B5E6E),
-            outline = Color(0xFFD1D5E0),
-            outlineVariant = Color(0xFFE2E4EB)
+            primary = resolvedAccent,
+            onPrimary = onAccent,
+            primaryContainer = resolvedAccent.copy(alpha = 0.14f),
+            onPrimaryContainer = resolvedAccent,
+            secondary = resolvedAccent,
+            onSecondary = onAccent,
+            secondaryContainer = resolvedAccent.copy(alpha = 0.14f),
+            onSecondaryContainer = LightTextPrimary,
+            background = lightBg,
+            onBackground = LightTextPrimary,
+            surface = lightCard,
+            onSurface = LightTextPrimary,
+            surfaceVariant = LightSurfaceVariant,
+            onSurfaceVariant = LightTextSecondary,
+            outline = LightOutline,
+            outlineVariant = LightOutlineVariant
         )
     }
 
@@ -93,8 +99,9 @@ fun PureClockTheme(
     )
 
     val config = PureClockThemeConfig(
-        accentColor = accentColor,
+        accentColor = resolvedAccent,
         cardCornerRadius = cardCornerRadiusDp.dp,
+        isDark = isDark,
         isAmoled = isPureMonocolor,
         is3dEnabled = is3dEnabled,
         isGlowEnabled = isGlowEnabled,

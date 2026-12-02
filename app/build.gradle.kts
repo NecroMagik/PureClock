@@ -6,14 +6,19 @@ plugins {
 
 android {
     namespace = "com.necromagik.pureclock"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
+
 
     defaultConfig {
         applicationId = "com.necromagik.pureclock"
         minSdk = 29
         targetSdk = 37
         versionCode = 140
-        versionName = "v1.40b"
+        versionName = "v1.40c"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -83,6 +88,7 @@ dependencies {
     implementation(libs.androidx.compose.animation.core)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.extended)
+    implementation(libs.foundation)
 
     // Утилиты & База данных
     implementation(libs.gson)

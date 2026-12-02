@@ -86,6 +86,17 @@ class SettingsManager private constructor(context: Context) {
     private val _hasPlayedScenaryDockIntro = MutableStateFlow(
         prefs.getBoolean(KEY_SCENARY_DOCK_INTRO_PLAYED, false)
     )
+    private val _hasShownLightThemeOffer = MutableStateFlow(
+        prefs.getBoolean(KEY_LIGHT_THEME_OFFER_SHOWN, false)
+    )
+    val hasShownLightThemeOfferFlow: StateFlow<Boolean> = _hasShownLightThemeOffer.asStateFlow()
+
+    var hasShownLightThemeOffer: Boolean
+        get() = _hasShownLightThemeOffer.value
+        set(value) {
+            _hasShownLightThemeOffer.value = value
+            prefs.edit().putBoolean(KEY_LIGHT_THEME_OFFER_SHOWN, value).apply()
+        }
     val hasPlayedScenaryDockIntroFlow: StateFlow<Boolean> = _hasPlayedScenaryDockIntro.asStateFlow()
 
     var hasPlayedScenaryDockIntro: Boolean
@@ -110,6 +121,7 @@ class SettingsManager private constructor(context: Context) {
         private const val KEY_IF_RELEASE = "if_release_scenary_flag"
         private const val KEY_START_MAIN_TAB = "start_main_tab_index"
         private const val KEY_SCENARY_DOCK_INTRO_PLAYED = "scenary_dock_intro_played"
+        private const val KEY_LIGHT_THEME_OFFER_SHOWN = "light_theme_offer_shown"
 
         @Volatile
         private var INSTANCE: SettingsManager? = null
@@ -611,6 +623,7 @@ class SettingsManager private constructor(context: Context) {
     fun reloadFromPreferences() {
         _ifRelease.value = prefs.getInt(KEY_IF_RELEASE, 0)
         _hasPlayedScenaryDockIntro.value = prefs.getBoolean(KEY_SCENARY_DOCK_INTRO_PLAYED, false)
+        _hasShownLightThemeOffer.value = prefs.getBoolean(KEY_LIGHT_THEME_OFFER_SHOWN, false)
         _startMainTab.value = prefs.getInt(KEY_START_MAIN_TAB, 0)
         _alarmPickerStyle.value = try {
             AlarmPickerStyle.valueOf(

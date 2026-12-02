@@ -13,6 +13,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,6 +24,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.EventNote
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Label
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Vibration
@@ -46,6 +52,7 @@ import com.necromagik.pureclock.ui.theme.pure3DEffect
 import com.necromagik.pureclock.ui.theme.pureAnimatedBorder
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle as JavaTextStyle
@@ -129,12 +136,27 @@ fun AddEditAlarmScreen(
     var ringtoneUriString by remember { mutableStateOf(initialRingtoneUri) }
     var ringtoneTitle by remember { mutableStateOf("По умолчанию") }
     var showLabelDialog by remember { mutableStateOf(false) }
+    var isDatesListExpanded by remember { mutableStateOf(false) }
+    val sortedUpcomingExtra by remember(extraDates, selectedHour, selectedMinute) {
+        derivedStateOf {
+            val now = LocalDateTime.now()
+            val alarmTime = LocalTime.of(selectedHour, selectedMinute)
+            extraDates
+                .filter { LocalDateTime.of(it, alarmTime).isAfter(now) }
+                .sorted()
+        }
+    }
 
-    val repeatSubtitle by remember(extraDates, excludedDates, daysMask) {
+    val sortedActiveExcluded by remember(excludedDates) {
         derivedStateOf {
             val today = LocalDate.now()
-            val sortedExtra = extraDates.sorted()
-            val sortedExcluded = excludedDates.sorted()
+            excludedDates.filter { !it.isBefore(today) }.sorted()
+        }
+    }
+
+    val repeatSubtitle by remember(sortedUpcomingExtra, sortedActiveExcluded, daysMask) {
+        derivedStateOf {
+            val today = LocalDate.now()
 
             fun formatToken(d: LocalDate, isFirst: Boolean): String {
                 val diff = java.time.temporal.ChronoUnit.DAYS.between(today, d)
@@ -144,6 +166,11 @@ fun AddEditAlarmScreen(
                     diff in 2L..7L -> d.dayOfWeek.getDisplayName(JavaTextStyle.SHORT, RU_LOCALE).trimEnd('.').replaceFirstChar { it.uppercase() }
                     else -> d.format(DateTimeFormatter.ofPattern("d MMM", RU_LOCALE)).trimEnd('.')
                 }
+            }
+
+            fun formatNearest(dates: List<LocalDate>, isFirst: Boolean): String {
+                val first = formatToken(dates.first(), isFirst)
+                return if (dates.size > 1) "$first (+${dates.size - 1})" else first
             }
 
             val baseDays = when (daysMask) {
@@ -159,20 +186,14 @@ fun AddEditAlarmScreen(
             }
 
             when {
-                baseDays != null && sortedExtra.isNotEmpty() && sortedExcluded.isNotEmpty() -> {
-                    val extras = sortedExtra.mapIndexed { idx, d -> formatToken(d, idx == 0) }.joinToString(", ")
-                    "$baseDays (+${extras}, ${sortedExcluded.size} искл.)"
-                }
-                baseDays != null && sortedExtra.isNotEmpty() -> {
-                    val extras = sortedExtra.mapIndexed { idx, d -> formatToken(d, idx == 0) }.joinToString(", ")
-                    "$baseDays, +$extras"
-                }
-                baseDays != null -> {
-                    if (sortedExcluded.isNotEmpty()) "$baseDays (${sortedExcluded.size} искл.)" else baseDays
-                }
-                sortedExtra.isNotEmpty() -> {
-                    sortedExtra.mapIndexed { idx, d -> formatToken(d, idx == 0) }.joinToString(", ")
-                }
+                baseDays != null && sortedUpcomingExtra.isNotEmpty() && sortedActiveExcluded.isNotEmpty() ->
+                    "$baseDays (+${formatNearest(sortedUpcomingExtra, false)}, ${sortedActiveExcluded.size} искл.)"
+                baseDays != null && sortedUpcomingExtra.isNotEmpty() ->
+                    "$baseDays, +${formatNearest(sortedUpcomingExtra, false)}"
+                baseDays != null ->
+                    if (sortedActiveExcluded.isNotEmpty()) "$baseDays (${sortedActiveExcluded.size} искл.)" else baseDays
+                sortedUpcomingExtra.isNotEmpty() ->
+                    formatNearest(sortedUpcomingExtra, true)
                 else -> "Однократный"
             }
         }
@@ -385,6 +406,178 @@ fun AddEditAlarmScreen(
                                     fontWeight = FontWeight.Bold,
                                     color = if (isSelected) Color.Black else MaterialTheme.colorScheme.onSurface
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Отдельный блок просмотра всех выбранных и исключённых дат
+            AnimatedVisibility(
+                visible = sortedUpcomingExtra.isNotEmpty() || sortedActiveExcluded.isNotEmpty(),
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                Column {
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pure3DEffect(
+                                shape = cardShape,
+                                accentColor = accentColor,
+                                depthDp = themeConfig.depthIntensityDp,
+                                is3dEnabled = themeConfig.is3dEnabled,
+                                isGlowEnabled = themeConfig.isGlowEnabled,
+                                surfaceColor = MaterialTheme.colorScheme.surface
+                            )
+                            .padding(18.dp)
+                    ) {
+                        Column {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { isDatesListExpanded = !isDatesListExpanded }
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(42.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(accentColor.copy(alpha = 0.15f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Default.EventNote, contentDescription = null, tint = accentColor)
+                                    }
+                                    Spacer(modifier = Modifier.width(14.dp))
+                                    Column {
+                                        Text(
+                                            text = "Выбранные даты",
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 15.sp,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        val summaryParts = buildList {
+                                            if (sortedUpcomingExtra.isNotEmpty()) add("Добавлено: ${sortedUpcomingExtra.size}")
+                                            if (sortedActiveExcluded.isNotEmpty()) add("Исключено: ${sortedActiveExcluded.size}")
+                                        }
+                                        Text(
+                                            text = summaryParts.joinToString(" • "),
+                                            color = Color.Gray,
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                }
+                                Icon(
+                                    imageVector = if (isDatesListExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = if (isDatesListExpanded) "Свернуть" else "Развернуть",
+                                    tint = Color.Gray
+                                )
+                            }
+
+                            AnimatedVisibility(
+                                visible = isDatesListExpanded,
+                                enter = fadeIn() + expandVertically(),
+                                exit = fadeOut() + shrinkVertically()
+                            ) {
+                                val chipFormatter = remember { DateTimeFormatter.ofPattern("d MMM, EEE", RU_LOCALE) }
+
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    if (sortedUpcomingExtra.isNotEmpty()) {
+                                        Text(
+                                            text = "Грядущие срабатывания",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = accentColor
+                                        )
+                                        LazyRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            items(sortedUpcomingExtra, key = { "extra_$it" }) { date ->
+                                                InputChip(
+                                                    selected = true,
+                                                    onClick = { extraDates = extraDates - date },
+                                                    label = {
+                                                        Text(
+                                                            text = date.format(chipFormatter).trimEnd('.'),
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.Medium
+                                                        )
+                                                    },
+                                                    trailingIcon = {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Close,
+                                                            contentDescription = "Удалить дату",
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                    },
+                                                    colors = InputChipDefaults.inputChipColors(
+                                                        selectedContainerColor = accentColor.copy(alpha = 0.16f),
+                                                        selectedLabelColor = MaterialTheme.colorScheme.onSurface,
+                                                        selectedTrailingIconColor = accentColor
+                                                    ),
+                                                    border = null,
+                                                    shape = RoundedCornerShape(12.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    if (sortedActiveExcluded.isNotEmpty()) {
+                                        Text(
+                                            text = "Исключённые дни",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                        LazyRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            items(sortedActiveExcluded, key = { "excl_$it" }) { date ->
+                                                InputChip(
+                                                    selected = true,
+                                                    onClick = { excludedDates = excludedDates - date },
+                                                    label = {
+                                                        Text(
+                                                            text = date.format(chipFormatter).trimEnd('.'),
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.Medium
+                                                        )
+                                                    },
+                                                    trailingIcon = {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Close,
+                                                            contentDescription = "Убрать исключение",
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                    },
+                                                    colors = InputChipDefaults.inputChipColors(
+                                                        selectedContainerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+                                                        selectedLabelColor = MaterialTheme.colorScheme.onSurface,
+                                                        selectedTrailingIconColor = MaterialTheme.colorScheme.error
+                                                    ),
+                                                    border = null,
+                                                    shape = RoundedCornerShape(12.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

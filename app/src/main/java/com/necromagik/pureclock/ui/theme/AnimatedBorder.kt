@@ -2,6 +2,7 @@ package com.necromagik.pureclock.ui.theme
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.border
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -18,8 +19,15 @@ fun Modifier.pureAnimatedBorder(
     enabled: Boolean = true,
     durationMillis: Int = 3000
 ): Modifier = composed {
+    val isDark = LocalPureClockConfig.current.isDark
+
     if (!enabled) {
-        return@composed this.border(1.dp, Color.Gray.copy(alpha = 0.15f), shape)
+        val inactiveColor = if (isDark) {
+            Color.White.copy(alpha = 0.10f)
+        } else {
+            MaterialTheme.colorScheme.outline.copy(alpha = 0.60f)
+        }
+        return@composed this.border(1.dp, inactiveColor, shape)
     }
 
     val transition = rememberInfiniteTransition(label = "BorderShimmer")
@@ -34,7 +42,7 @@ fun Modifier.pureAnimatedBorder(
     )
 
     val breathingAlpha by transition.animateFloat(
-        initialValue = 0.35f,
+        initialValue = if (isDark) 0.35f else 0.45f,
         targetValue = 0.95f,
         animationSpec = infiniteRepeatable(
             animation = tween(1500, easing = FastOutSlowInEasing),
@@ -43,11 +51,11 @@ fun Modifier.pureAnimatedBorder(
         label = "BorderPulse"
     )
 
-    // Градиент скользит вдоль диагонали карточки без вращения canvas
+    val baseAlpha = if (isDark) 0.15f else 0.25f
     val gradientBrush = Brush.linearGradient(
-        0.0f to accentColor.copy(alpha = 0.15f),
-        offsetProgress * 0.5f to accentColor.copy(alpha = breathingAlpha),
-        1.0f to accentColor.copy(alpha = 0.2f)
+        0.0f to accentColor.copy(alpha = baseAlpha),
+        (offsetProgress * 0.5f).coerceIn(0.05f, 0.95f) to accentColor.copy(alpha = breathingAlpha),
+        1.0f to accentColor.copy(alpha = baseAlpha + 0.05f)
     )
 
     this.border(

@@ -9,8 +9,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -35,6 +33,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
@@ -88,23 +87,21 @@ fun TwentyFourHourDial(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier.fillMaxWidth()
     ) {
-        // ШАПКА ВЫБОРА: Интерактивное табло времени с прямым клавиатурным вводом
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
             modifier = Modifier.fillMaxWidth()
         ) {
-            // Поле часов
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(20.dp))
                     .background(
                         if (isKeyboardMode || dialMode == DialMode.HOURS) accentColor.copy(alpha = 0.15f)
-                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
                     )
                     .border(
                         width = if (isKeyboardMode || dialMode == DialMode.HOURS) 2.dp else 1.dp,
-                        color = if (isKeyboardMode || dialMode == DialMode.HOURS) accentColor.copy(alpha = 0.8f) else Color.Transparent,
+                        color = if (isKeyboardMode || dialMode == DialMode.HOURS) accentColor.copy(alpha = 0.8f) else MaterialTheme.colorScheme.outlineVariant,
                         shape = RoundedCornerShape(20.dp)
                     )
                     .clickable {
@@ -165,21 +162,20 @@ fun TwentyFourHourDial(
                 text = ":",
                 fontSize = 38.sp,
                 fontWeight = FontWeight.Bold,
-                color = accentColor.copy(alpha = 0.6f),
+                color = accentColor.copy(alpha = 0.65f),
                 modifier = Modifier.padding(horizontal = 8.dp)
             )
 
-            // Поле минут
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(20.dp))
                     .background(
                         if (isKeyboardMode || dialMode == DialMode.MINUTES) accentColor.copy(alpha = 0.15f)
-                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
                     )
                     .border(
                         width = if (isKeyboardMode || dialMode == DialMode.MINUTES) 2.dp else 1.dp,
-                        color = if (isKeyboardMode || dialMode == DialMode.MINUTES) accentColor.copy(alpha = 0.8f) else Color.Transparent,
+                        color = if (isKeyboardMode || dialMode == DialMode.MINUTES) accentColor.copy(alpha = 0.8f) else MaterialTheme.colorScheme.outlineVariant,
                         shape = RoundedCornerShape(20.dp)
                     )
                     .clickable {
@@ -235,7 +231,6 @@ fun TwentyFourHourDial(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Кнопка переключения клавиатуры / графического селектора
         Button(
             onClick = {
                 isKeyboardMode = !isKeyboardMode
@@ -247,7 +242,7 @@ fun TwentyFourHourDial(
             },
             colors = ButtonDefaults.buttonColors(
                 containerColor = if (isKeyboardMode) accentColor else MaterialTheme.colorScheme.surfaceVariant,
-                contentColor = if (isKeyboardMode) Color.Black else MaterialTheme.colorScheme.onSurface
+                contentColor = if (isKeyboardMode) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
             ),
             shape = RoundedCornerShape(14.dp),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
@@ -268,7 +263,6 @@ fun TwentyFourHourDial(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Графический селектор
         AnimatedVisibility(
             visible = !isKeyboardMode,
             enter = fadeIn() + expandVertically(spring(stiffness = Spring.StiffnessMediumLow)),
@@ -337,6 +331,12 @@ private fun DialVisualPicker(
         }
     }
 
+    val dialBgColor = MaterialTheme.colorScheme.surface
+    val dialOutlineColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val onAccentColor = MaterialTheme.colorScheme.onPrimary
+
     Canvas(
         modifier = Modifier
             .size(dialSize)
@@ -403,12 +403,12 @@ private fun DialVisualPicker(
         val outerRadius = radius * 0.77f
         val innerRadius = radius * 0.47f
 
-        drawCircle(color = Color(0xFF141414), radius = radius, center = center)
+        drawCircle(color = dialBgColor, radius = radius, center = center)
         drawCircle(
-            color = Color.White.copy(alpha = 0.08f),
+            color = dialOutlineColor,
             radius = radius,
             center = center,
-            style = Stroke(width = 1.dp.toPx())
+            style = Stroke(width = 1.2.dp.toPx())
         )
 
         for (i in 0 until 60) {
@@ -423,8 +423,8 @@ private fun DialVisualPicker(
             val strokeW = if (isExactCurrentMinute || isMajor) 1.8.dp.toPx() else 1.dp.toPx()
             val tickColor = when {
                 isExactCurrentMinute -> accentColor
-                isMajor -> Color.Gray.copy(alpha = 0.65f)
-                else -> Color.DarkGray.copy(alpha = 0.35f)
+                isMajor -> onSurfaceVariantColor.copy(alpha = 0.65f)
+                else -> onSurfaceVariantColor.copy(alpha = 0.28f)
             }
 
             val p1 = Offset((center.x + (radius - 4.dp.toPx()) * cos(angle)).toFloat(), (center.y + (radius - 4.dp.toPx()) * sin(angle)).toFloat())
@@ -447,7 +447,14 @@ private fun DialVisualPicker(
                 val angle = (h * 30 - 90) * (PI / 180)
                 val p = Offset((center.x + outerRadius * cos(angle)).toFloat(), (center.y + outerRadius * sin(angle)).toFloat())
                 val isSel = selectedHour == h
-                val res = textMeasurer.measure("$h", TextStyle(fontSize = 15.sp, fontWeight = if (isSel) FontWeight.ExtraBold else FontWeight.Medium, color = if (isSel) Color.Black else Color.White))
+                val res = textMeasurer.measure(
+                    "$h",
+                    TextStyle(
+                        fontSize = 15.sp,
+                        fontWeight = if (isSel) FontWeight.ExtraBold else FontWeight.Medium,
+                        color = if (isSel) onAccentColor else onSurfaceColor
+                    )
+                )
                 drawText(res, topLeft = Offset(p.x - res.size.width / 2f, p.y - res.size.height / 2f))
             }
 
@@ -456,7 +463,14 @@ private fun DialVisualPicker(
                 val angle = (h * 30 - 90) * (PI / 180)
                 val p = Offset((center.x + innerRadius * cos(angle)).toFloat(), (center.y + innerRadius * sin(angle)).toFloat())
                 val isSel = selectedHour == val24
-                val res = textMeasurer.measure("%02d".format(val24), TextStyle(fontSize = 12.sp, fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal, color = if (isSel) Color.Black else Color.Gray))
+                val res = textMeasurer.measure(
+                    "%02d".format(val24),
+                    TextStyle(
+                        fontSize = 12.sp,
+                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+                        color = if (isSel) onAccentColor else onSurfaceVariantColor
+                    )
+                )
                 drawText(res, topLeft = Offset(p.x - res.size.width / 2f, p.y - res.size.height / 2f))
             }
         } else {
@@ -465,13 +479,23 @@ private fun DialVisualPicker(
                 val angle = (i * 30 - 90) * (PI / 180)
                 val p = Offset((center.x + outerRadius * cos(angle)).toFloat(), (center.y + outerRadius * sin(angle)).toFloat())
                 if (selectedMinute != m) {
-                    val res = textMeasurer.measure("%02d".format(m), TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.85f)))
+                    val res = textMeasurer.measure(
+                        "%02d".format(m),
+                        TextStyle(
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = onSurfaceColor.copy(alpha = 0.85f)
+                        )
+                    )
                     drawText(res, topLeft = Offset(p.x - res.size.width / 2f, p.y - res.size.height / 2f))
                 }
             }
 
             drawCircle(color = accentColor, radius = 16.dp.toPx(), center = endPos)
-            val minRes = textMeasurer.measure("%02d".format(selectedMinute), TextStyle(fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = Color.Black))
+            val minRes = textMeasurer.measure(
+                "%02d".format(selectedMinute),
+                TextStyle(fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = onAccentColor)
+            )
             drawText(minRes, topLeft = Offset(endPos.x - minRes.size.width / 2f, endPos.y - minRes.size.height / 2f))
         }
     }
@@ -498,7 +522,8 @@ private fun AlarmWheelPicker(
             .fillMaxWidth()
             .height(totalHeight)
             .clip(RoundedCornerShape(22.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(22.dp)),
         contentAlignment = Alignment.Center
     ) {
         Box(
@@ -525,7 +550,7 @@ private fun AlarmWheelPicker(
                 modifier = Modifier.weight(1f)
             )
 
-            Text(":", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.Gray)
+            Text(":", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             CyclicWheelColumn(
                 range = 0..59,
@@ -552,7 +577,6 @@ private fun CyclicWheelColumn(
     modifier: Modifier = Modifier
 ) {
     val count = range.count()
-    // Зацикливание за счёт большого количества повторений
     val cycles = 200
     val totalItems = count * cycles
     val middleOffset = (cycles / 2) * count
@@ -560,6 +584,7 @@ private fun CyclicWheelColumn(
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = middleOffset + selectedValue)
     val flingBehavior = rememberSnapFlingBehavior(lazyListState = listState)
     val haptic = LocalHapticFeedback.current
+    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
 
     val currentCenterIndex by remember {
         derivedStateOf {
@@ -600,7 +625,7 @@ private fun CyclicWheelColumn(
                     text = String.format(Locale.ROOT, "%02d", value),
                     fontSize = if (isSelected) 22.sp else 16.sp,
                     fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Normal,
-                    color = if (isSelected) accentColor else Color.Gray.copy(alpha = 0.45f)
+                    color = if (isSelected) accentColor else mutedColor
                 )
                 if (isSelected) {
                     Spacer(modifier = Modifier.width(4.dp))
@@ -608,7 +633,7 @@ private fun CyclicWheelColumn(
                         text = unitTitle,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = accentColor.copy(alpha = 0.8f)
+                        color = accentColor.copy(alpha = 0.85f)
                     )
                 }
             }
@@ -617,7 +642,7 @@ private fun CyclicWheelColumn(
 }
 
 // ----------------------------------------------------------------------------
-// РЕЖИМ 3: ВОЛНОВАЯ ИНТЕРАКТИВНАЯ ЛИНИЯ В СТРОКУ (ПО РЕФЕРЕНСУ)
+// РЕЖИМ 3: ВОЛНОВАЯ ИНТЕРАКТИВНАЯ ЛИНИЯ В СТРОКУ
 // ----------------------------------------------------------------------------
 @Composable
 fun AlarmTimelinePicker(
@@ -632,11 +657,11 @@ fun AlarmTimelinePicker(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(26.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(26.dp))
             .padding(horizontal = 12.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        // Шкала Часов (0..23)
         Column {
             Row(
                 modifier = Modifier
@@ -649,7 +674,7 @@ fun AlarmTimelinePicker(
                     text = "ЧАСЫ",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.Gray,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     letterSpacing = 1.2.sp
                 )
                 Text(
@@ -670,11 +695,10 @@ fun AlarmTimelinePicker(
         }
 
         HorizontalDivider(
-            color = Color.White.copy(alpha = 0.08f),
+            color = MaterialTheme.colorScheme.outlineVariant,
             modifier = Modifier.padding(horizontal = 8.dp)
         )
 
-        // Шкала Минут (0..59)
         Column {
             Row(
                 modifier = Modifier
@@ -687,7 +711,7 @@ fun AlarmTimelinePicker(
                     text = "МИНУТЫ",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.Gray,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     letterSpacing = 1.2.sp
                 )
                 Text(
@@ -721,16 +745,11 @@ private fun WaveTimelineRuler(
     var isTouching by remember { mutableStateOf(false) }
     var currentTouchX by remember { mutableFloatStateOf(-1f) }
 
-    val accentArgb = remember(accentColor) {
-        android.graphics.Color.argb(
-            (accentColor.alpha * 255).toInt(),
-            (accentColor.red * 255).toInt(),
-            (accentColor.green * 255).toInt(),
-            (accentColor.blue * 255).toInt()
-        )
-    }
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val accentArgb = remember(accentColor) { accentColor.toArgb() }
+    val regularLabelArgb = remember(onSurfaceVariantColor) { onSurfaceVariantColor.toArgb() }
 
-    // Текстовые кисти с поддержкой моноширинных цифр ("tnum")
     val selectedTextPaint = remember {
         android.graphics.Paint().apply {
             isAntiAlias = true
@@ -791,9 +810,8 @@ private fun WaveTimelineRuler(
             val stepX = usableWidth / (totalCount - 1).toFloat()
             val baselineY = height * 0.60f
 
-            // Горизонтальная базовая линия
             drawLine(
-                color = Color.Gray.copy(alpha = 0.22f),
+                color = onSurfaceVariantColor.copy(alpha = 0.25f),
                 start = Offset(horizontalPadding - 6.dp.toPx(), baselineY),
                 end = Offset(width - horizontalPadding + 6.dp.toPx(), baselineY),
                 strokeWidth = 1.5.dp.toPx(),
@@ -815,7 +833,6 @@ private fun WaveTimelineRuler(
             val waveRadiusPx = 72.dp.toPx()
             val baseActiveX = horizontalPadding + (activeIndex * stepX)
 
-            // Фиксированные параметры типографики: стабильный размер и высота подъема
             val selectedFontSizePx = 20.sp.toPx()
             val regularFontSizePx = 11.sp.toPx()
 
@@ -823,7 +840,7 @@ private fun WaveTimelineRuler(
             selectedTextPaint.color = accentArgb
 
             regularTextPaint.textSize = regularFontSizePx
-            regularTextPaint.color = android.graphics.Color.GRAY
+            regularTextPaint.color = regularLabelArgb
 
             val maxPeakTickUp = 26.dp.toPx()
             val fixedTextY = baselineY - maxPeakTickUp - 6.dp.toPx()
@@ -833,14 +850,12 @@ private fun WaveTimelineRuler(
                 val dist = origX - baseActiveX
                 val absDist = abs(dist)
 
-                // Волновое распределение делений
                 val waveFactor = if (absDist < waveRadiusPx) {
                     cos((absDist / waveRadiusPx) * (PI / 2)).pow(2.0).toFloat()
                 } else {
                     0f
                 }
 
-                // Линзовое расталкивание соседних засечек
                 val spreadMaxPx = 12.dp.toPx()
                 val spreadOffset = if (absDist in 1f..waveRadiusPx) {
                     sin((absDist / waveRadiusPx) * PI).toFloat() * spreadMaxPx * sign(dist)
@@ -851,7 +866,6 @@ private fun WaveTimelineRuler(
                 val posX = origX + spreadOffset
                 val isExactSelected = (i == activeIndex)
 
-                // Расчет высоты засечки: для выбранного — четкий максимум
                 val defaultTickUp = if (i % labelStep == 0) 9.dp.toPx() else 4.5.dp.toPx()
                 val tickUp = if (isExactSelected) {
                     maxPeakTickUp
@@ -864,8 +878,8 @@ private fun WaveTimelineRuler(
                 val tickColor = when {
                     isExactSelected -> accentColor
                     waveFactor > 0.15f -> accentColor.copy(alpha = 0.35f + waveFactor * 0.5f)
-                    i % labelStep == 0 -> Color.Gray.copy(alpha = 0.65f)
-                    else -> Color.Gray.copy(alpha = 0.22f)
+                    i % labelStep == 0 -> onSurfaceVariantColor.copy(alpha = 0.65f)
+                    else -> onSurfaceVariantColor.copy(alpha = 0.28f)
                 }
 
                 val tickWidth = if (isExactSelected) 3.dp.toPx() else (1.2.dp.toPx() + waveFactor * 1.3.dp.toPx())
@@ -878,8 +892,6 @@ private fun WaveTimelineRuler(
                     cap = StrokeCap.Round
                 )
 
-                // Отрисовка чисел:
-                // Выбранное число ВСЕГДА рисуется одного строгого размера в точке fixedTextY
                 if (isExactSelected) {
                     drawContext.canvas.nativeCanvas.drawText(
                         i.toString(),
@@ -888,7 +900,6 @@ private fun WaveTimelineRuler(
                         selectedTextPaint
                     )
                 } else if (i % labelStep == 0 && waveFactor < 0.08f) {
-                    // Спокойные числа вне волны
                     val calmTextY = baselineY - defaultTickUp - 5.dp.toPx()
                     drawContext.canvas.nativeCanvas.drawText(
                         i.toString(),
@@ -898,7 +909,6 @@ private fun WaveTimelineRuler(
                     )
                 }
 
-                // Петля-визир снизу под пальцем
                 if (isExactSelected) {
                     val circleCenterY = baselineY + tickDown + 6.dp.toPx()
                     val circleRadius = 4.5.dp.toPx()
@@ -909,7 +919,7 @@ private fun WaveTimelineRuler(
                         center = Offset(posX, circleCenterY)
                     )
                     drawCircle(
-                        color = Color(0xFF141414),
+                        color = surfaceColor,
                         radius = circleRadius * 0.45f,
                         center = Offset(posX, circleCenterY)
                     )
